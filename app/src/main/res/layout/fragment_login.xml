@@ -17,22 +17,12 @@
         android:paddingEnd="24dp"
         android:paddingBottom="36dp">
 
-        <!-- Logo Emblem -->
-        <FrameLayout
-            android:layout_width="64dp"
-            android:layout_height="64dp"
+        <ImageView
+            android:layout_width="104dp"
+            android:layout_height="63dp"
             android:layout_marginTop="24dp"
-            android:background="@drawable/circle_action_button"
-            android:elevation="6dp">
-
-            <ImageView
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_gravity="center"
-                android:contentDescription="Nimbus Bank"
-                android:src="@drawable/ic_shield"
-                app:tint="@color/navy" />
-        </FrameLayout>
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_nimbus_logo" />
 
         <TextView
             android:layout_width="wrap_content"

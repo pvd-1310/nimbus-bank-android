@@ -54,4 +54,5 @@
     </style>
 
     <style name="Theme.Final_term" parent="Base.Theme.Final_term" />
+    <style name="Theme.Final_term.Main" parent="Theme.Final_term" />
 </resources>

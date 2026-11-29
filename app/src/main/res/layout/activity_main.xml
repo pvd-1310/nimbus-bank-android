@@ -48,20 +48,11 @@
             android:layout_height="0dp"
             android:layout_weight="1" />
 
-        <FrameLayout
-            android:layout_width="88dp"
-            android:layout_height="88dp"
-            android:background="@drawable/glass_panel_card"
-            android:elevation="10dp">
-
-            <ImageView
-                android:layout_width="42dp"
-                android:layout_height="42dp"
-                android:layout_gravity="center"
-                android:contentDescription="@string/app_name"
-                android:src="@drawable/ic_shield"
-                app:tint="@color/navy" />
-        </FrameLayout>
+        <ImageView
+            android:layout_width="144dp"
+            android:layout_height="87dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_nimbus_logo" />
 
         <TextView
             android:layout_width="wrap_content"

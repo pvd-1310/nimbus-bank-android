@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="64dp"
+    android:height="39dp"
+    android:viewportWidth="639"
+    android:viewportHeight="387">
+    <group android:translateX="-450" android:translateY="-202">
+        <path
+            android:name="Cloud-base"
+            android:pathData="M 613,351 C 629,265 701,202 790,202 C 867,202 932,250 957,318 C 993,325 1026,354 1044,384 C 1071,406 1089,439 1089,474 C 1089,538 1037,589 973,589 L 565,589 C 501,589 450,538 450,474 C 450,404 508,347 579,347 C 591,347 603,348 613,351 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="790"
+                    android:startY="202"
+                    android:endX="790"
+                    android:endY="589">
+                    <item android:color="@color/slate_blue" android:offset="0" />
+                    <item android:color="@color/navy" android:offset="0.29" />
+                    <item android:color="@color/navy" android:offset="0.56" />
+                    <item android:color="@color/navy_deep" android:offset="0.82" />
+                    <item android:color="@color/navy_dark_surface" android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:name="Cloud-left-highlight"
+            android:pathData="M 613,351 C 629,265 701,202 790,202 C 867,202 932,250 957,318 C 993,325 1026,354 1044,384 C 1071,406 1089,439 1089,474 C 1089,538 1037,589 973,589 L 565,589 C 501,589 450,538 450,474 C 450,404 508,347 579,347 C 591,347 603,348 613,351 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="465"
+                    android:centerY="363"
+                    android:gradientRadius="228">
+                    <item android:color="#805A6C99" android:offset="0" />
+                    <item android:color="#505A6C99" android:offset="0.47" />
+                    <item android:color="#005A6C99" android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:name="Cloud-right-highlight"
+            android:pathData="M 613,351 C 629,265 701,202 790,202 C 867,202 932,250 957,318 C 993,325 1026,354 1044,384 C 1071,406 1089,439 1089,474 C 1089,538 1037,589 973,589 L 565,589 C 501,589 450,538 450,474 C 450,404 508,347 579,347 C 591,347 603,348 613,351 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="1063"
+                    android:centerY="371"
+                    android:gradientRadius="236">
+                    <item android:color="#996F82B0" android:offset="0" />
+                    <item android:color="#555A6C99" android:offset="0.48" />
+                    <item android:color="#005A6C99" android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:name="Ribbon-blue-base"
+            android:pathData="M 508,574 L 643,405 C 654,391 672,383 692,383 L 725,383 C 746,383 762,391 773,409 L 797,450 Q 802,456 807,450 L 864,356 C 883,326 913,312 943,316 C 984,319 1024,350 1044,384 C 1016,364 983,367 961,394 L 854,564 C 843,581 826,589 803,589 L 794,589 C 770,589 754,579 744,560 L 703,489 Q 697,481 691,490 L 619,589 L 565,589 C 544,589 524,584 508,574 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="1006"
+                    android:startY="315"
+                    android:endX="793"
+                    android:endY="589">
+                    <item android:color="@color/bg_slate" android:offset="0" />
+                    <item android:color="@color/bg_slate_soft" android:offset="0.24" />
+                    <item android:color="@color/bg_slate_soft" android:offset="0.56" />
+                    <item android:color="@color/bg_fog" android:offset="0.82" />
+                    <item android:color="@color/bg_mist" android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:name="Ribbon-pearl-fold"
+            android:pathData="M 508,574 L 643,405 C 654,391 672,383 692,383 L 725,383 C 746,383 762,391 773,409 L 797,450 Q 802,458 807,461 L 848,533 C 856,547 857,558 850,570 C 838,583 822,589 803,589 L 794,589 C 770,589 754,579 744,560 L 703,489 Q 697,481 691,490 L 619,589 L 565,589 C 544,589 524,584 508,574 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="650"
+                    android:startY="384"
+                    android:endX="776"
+                    android:endY="590">
+                    <item android:color="@color/white" android:offset="0" />
+                    <item android:color="@color/bg_mist" android:offset="0.22" />
+                    <item android:color="#E0E4E9F2" android:offset="0.62" />
+                    <item android:color="#38B9C4DC" android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+</vector>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keep the wide logo inside the system splash icon mask at its original aspect ratio. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_nimbus_logo"
+    android:insetLeft="33%"
+    android:insetTop="39.7%"
+    android:insetRight="33%"
+    android:insetBottom="39.7%" />
