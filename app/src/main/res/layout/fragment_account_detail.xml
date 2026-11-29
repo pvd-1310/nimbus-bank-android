@@ -462,23 +462,39 @@
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/mortgage_monthly_button"
-                            style="@style/Widget.Material3.Button.TonalButton"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
-                            android:layout_height="48dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
-                    android:text="Trả hàng tháng"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingHorizontal="8dp"
+                            android:text="Trả hàng tháng"
+                            android:textColor="@color/toggle_button_text"
                             android:textSize="13sp"
-                            app:cornerRadius="14dp" />
+                            app:backgroundTint="@color/toggle_button_bg"
+                            app:cornerRadius="14dp"
+                            app:rippleColor="@color/glass_card_pressed"
+                            app:strokeColor="@color/toggle_button_stroke"
+                            app:strokeWidth="1dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/mortgage_biweekly_button"
-                            style="@style/Widget.Material3.Button.TonalButton"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
-                            android:layout_height="48dp"
+                            android:layout_height="44dp"
                             android:layout_weight="1"
-                    android:text="Trả hai tuần một lần"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingHorizontal="8dp"
+                            android:text="Trả hai tuần một lần"
+                            android:textColor="@color/toggle_button_text"
                             android:textSize="13sp"
-                            app:cornerRadius="14dp" />
+                            app:backgroundTint="@color/toggle_button_bg"
+                            app:cornerRadius="14dp"
+                            app:rippleColor="@color/glass_card_pressed"
+                            app:strokeColor="@color/toggle_button_stroke"
+                            app:strokeWidth="1dp" />
                     </com.google.android.material.button.MaterialButtonToggleGroup>
 
                     <TextView
