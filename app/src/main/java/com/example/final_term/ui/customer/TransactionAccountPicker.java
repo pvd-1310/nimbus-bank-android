@@ -146,8 +146,7 @@ final class TransactionAccountPicker {
 
     String label(AccountSummary account) {
         if (!deposit) {
-            String number = AccountSourcePresentation.number(context, account.id, account.accountNumber);
-            return AccountSourcePresentation.identity(context, number, ownerName);
+            return AccountSourcePresentation.number(context, account.id, account.accountNumber);
         }
         String type = context.getString(R.string.transaction_account_checking);
         return account.accountNumber.isEmpty()

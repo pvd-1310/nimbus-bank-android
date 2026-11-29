@@ -530,7 +530,7 @@ public final class TransactionExecutionFragment extends Fragment {
             source.accountBalance.setContentDescription(getString(R.string.transaction_account_available, amount));
             String number = AccountSourcePresentation.number(
                     requireContext(), selectedPaymentAccountId, selectedPaymentAccountNumber);
-            source.accountName.setText(AccountSourcePresentation.identity(requireContext(), number, customerName));
+            source.accountName.setText(number);
             source.accountName.setVisibility(View.VISIBLE);
             if (selectedPaymentAvailableMinor < request.amountMinor) status = R.string.payment_source_insufficient;
         }
