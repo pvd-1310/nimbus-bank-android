@@ -115,14 +115,11 @@
                 </FrameLayout>
 
                 <TextView
-                    android:id="@+id/carrier_hint"
+                    android:id="@+id/phone_error"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/glass_pill_button"
-                    android:paddingHorizontal="12dp"
-                    android:paddingVertical="8dp"
-                    android:textColor="@color/ink_muted"
+                    android:layout_marginTop="6dp"
+                    android:textColor="@color/danger"
                     android:textSize="12sp"
                     android:visibility="gone" />
             </LinearLayout>

@@ -17,7 +17,9 @@ public final class TransactionFlowRequest implements Parcelable {
         DEPOSIT,
         WITHDRAWAL,
         BILL_PAYMENT,
-        ORDER_PAYMENT
+        ORDER_PAYMENT,
+        SAVINGS_DEPOSIT,
+        SAVINGS_WITHDRAWAL
     }
 
     @NonNull
@@ -170,6 +172,15 @@ public final class TransactionFlowRequest implements Parcelable {
                 null,
                 null
         );
+    }
+
+    public static TransactionFlowRequest savingsTransfer(boolean deposit, @NonNull String sourceAccountId,
+            @NonNull String sourceLabel, @NonNull String destinationAccountId, @NonNull String destinationLabel,
+            long amountMinor) {
+        return new TransactionFlowRequest(deposit ? Kind.SAVINGS_DEPOSIT : Kind.SAVINGS_WITHDRAWAL,
+                amountMinor, "VND", sourceAccountId, sourceLabel, destinationLabel, false,
+                null, null, null, null, "Chuyển tiền nội bộ", null, destinationAccountId,
+                null, null, null, null, null, null);
     }
 
     public static TransactionFlowRequest externalTransfer(

@@ -11,7 +11,6 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.GridLayout;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -97,7 +96,6 @@ public final class MobileTopupFragment extends Fragment {
         binding.phoneInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                updateCarrierHint();
                 updateSubmitState();
             }
             @Override public void afterTextChanged(Editable s) { }
@@ -137,7 +135,6 @@ public final class MobileTopupFragment extends Fragment {
                 selectedProduct = defaultProduct(productsByNetwork.get(selectedNetwork));
                 renderCarriers();
                 renderAmounts();
-                updateCarrierHint();
                 binding.statusText.setVisibility(View.GONE);
                 updateSubmitState();
             } catch (Exception error) {
@@ -186,32 +183,20 @@ public final class MobileTopupFragment extends Fragment {
             card.setCardElevation(0);
             card.setClickable(true);
             card.setFocusable(true);
-            LinearLayout content = new LinearLayout(requireContext());
-            content.setOrientation(LinearLayout.VERTICAL);
-            content.setGravity(Gravity.CENTER_VERTICAL);
-            content.setPadding(dp(13), dp(10), dp(13), dp(10));
             TextView amountText = new TextView(requireContext());
             amountText.setText(ReadSummaryFormatter.formatCurrency(amount, "VND"));
-            amountText.setTextSize(15);
+            amountText.setGravity(Gravity.CENTER);
+            amountText.setTextSize(14);
             amountText.setTypeface(null, android.graphics.Typeface.BOLD);
-            content.addView(amountText);
-            TextView priceText = new TextView(requireContext());
-            priceText.setTextSize(10);
-            LinearLayout.LayoutParams priceParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            priceParams.topMargin = dp(3);
-            content.addView(priceText, priceParams);
-            card.addView(content, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(70)));
+            card.addView(amountText, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
             GridLayout.LayoutParams params = new GridLayout.LayoutParams(
                     GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f));
             params.width = 0;
-            params.height = dp(70);
+            params.height = dp(52);
             params.setMargins(dp(4), dp(4), dp(4), dp(4));
             binding.amountGrid.addView(card, params);
             boolean selected = product == selectedProduct;
             applySelectedStyle(card, amountText, selected);
-            priceText.setTextColor(ContextCompat.getColor(requireContext(),
-                    selected ? R.color.white : R.color.ink_muted));
             card.setOnClickListener(v -> {
                 selectedProduct = product;
                 renderAmounts();
@@ -258,24 +243,12 @@ public final class MobileTopupFragment extends Fragment {
         updateSubmitState();
     }
 
-    private void updateCarrierHint() {
-        if (binding == null) return;
-        String suggestedNetwork = networkForPhone(binding.phoneInput.getText() == null
-                ? "" : binding.phoneInput.getText().toString());
-        if (suggestedNetwork == null || !productsByNetwork.containsKey(suggestedNetwork)) {
-            binding.carrierHint.setVisibility(View.GONE);
-            return;
-        }
-        String name = displayNetwork(productsByNetwork.get(suggestedNetwork).get(0).optString("name", suggestedNetwork));
-        binding.carrierHint.setText("Gợi ý theo đầu số: " + name + " · Có thể khác nếu đã chuyển mạng");
-        binding.carrierHint.setVisibility(View.VISIBLE);
-    }
-
     private void applySuggestedCarrier() {
         String suggestedNetwork = networkForPhone(binding.phoneInput.getText() == null
                 ? "" : binding.phoneInput.getText().toString());
         if (suggestedNetwork == null || !productsByNetwork.containsKey(suggestedNetwork)) {
-            binding.phoneInput.setError("Chưa nhận diện được nhà mạng. Bạn có thể chọn thủ công.");
+            binding.phoneError.setText("Chưa nhận diện được nhà mạng. Bạn có thể chọn thủ công.");
+            binding.phoneError.setVisibility(View.VISIBLE);
             return;
         }
         selectNetwork(suggestedNetwork);
@@ -300,8 +273,15 @@ public final class MobileTopupFragment extends Fragment {
 
     private void updateSubmitState() {
         if (binding == null) return;
-        String phone = normalizePhone(binding.phoneInput.getText() == null ? "" : binding.phoneInput.getText().toString());
+        String rawPhone = binding.phoneInput.getText() == null ? "" : binding.phoneInput.getText().toString().trim();
+        String phone = normalizePhone(rawPhone);
         boolean validPhone = phone.matches("0[0-9]{9}");
+        if (!rawPhone.isEmpty() && !validPhone) {
+            binding.phoneError.setText("Số điện thoại gồm 10 chữ số, bắt đầu bằng 0.");
+            binding.phoneError.setVisibility(View.VISIBLE);
+        } else {
+            binding.phoneError.setVisibility(View.GONE);
+        }
         boolean ready = selectedProduct != null && validPhone && !loading;
         binding.topupButton.setEnabled(ready);
         binding.totalAmount.setText(selectedProduct == null ? "Chọn mệnh giá"

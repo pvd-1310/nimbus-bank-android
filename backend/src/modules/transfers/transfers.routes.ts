@@ -4,7 +4,12 @@ import { digest } from "../../shared/crypto.js";
 import { check } from "../../shared/errors.js";
 import { amount, currency, id } from "../../shared/validation.js";
 import { rate } from "../security/intent.js";
-const common = { requestId: id, amountMinor: amount, currency };
+const common = {
+  requestId: id,
+  amountMinor: amount,
+  currency,
+  paymentMethod: z.enum(["NIMBUS_ACCOUNT", "STRIPE_CARD"]).optional(),
+};
 const phone = z.string().trim().regex(/^(?:0[0-9]{9}|\+84[0-9]{9})$/);
 const transferRequest = z.union([
   z
@@ -18,26 +23,32 @@ const transferRequest = z.union([
       requestId: x.requestId,
       sourceAccountId: x.sourceId,
       destinationAccountId: x.target.id,
+      directDestination: true,
       amountMinor: x.amountMinor,
       currency: x.currency,
+      paymentMethod: x.paymentMethod,
     })),
   z
-    .object({ ...common, sourceAccountId: id, destinationPhone: phone, recipientAccountId: id.optional() })
+    .object({ ...common, sourceAccountId: id.optional(), destinationPhone: phone, recipientAccountId: id.optional() })
     .strict()
     .transform((x) => ({ ...x, destinationAccountId: x.destinationPhone }))
-    .or(z.object({ ...common, sourceAccountId: id, destinationAccountId: id }).strict())
+    .or(z.object({ ...common, sourceAccountId: id.optional(), destinationAccountId: id }).strict())
 ]);
 export function registerTransfersRoutes(route: Route, d: AppDependencies) {
   route("get", "/transfers/recent-recipients", (a) =>
     d.bank.transfers.recentRecipients(a),
   );
   route("post", "/transfers/recipient", (a, r) => {
-    const input = z.object({ sourceAccountId: id, destinationPhone: phone }).strict().parse(r.body);
+    const input = z.object({ sourceAccountId: id.optional(), destinationPhone: phone }).strict().parse(r.body);
     return d.bank.store.run(async (t) => {
       check(a.role === "CUSTOMER", "FORBIDDEN", 403);
       await d.bank.authorize(t, a);
-      const source = await d.bank.owned(t, a, input.sourceAccountId);
-      check(source.type === "CHECKING" && source.currency === "VND" && source.status === "ACTIVE", "INVALID_ACCOUNT", 409);
+      let sourceId: string | undefined;
+      if (input.sourceAccountId) {
+        const source = await d.bank.owned(t, a, input.sourceAccountId);
+        check(source.type === "CHECKING" && source.currency === "VND" && source.status === "ACTIVE", "INVALID_ACCOUNT", 409);
+        sourceId = source.id;
+      }
       await rate(t, "transfer-recipient", a.uid, d.bank.now(), 15, 60_000);
       const localPhone = input.destinationPhone.startsWith("+84") ? "0" + input.destinationPhone.slice(3) : input.destinationPhone;
       const [canonical, legacy] = await Promise.all([
@@ -47,11 +58,11 @@ export function registerTransfersRoutes(route: Route, d: AppDependencies) {
       const users = [...new Map([...canonical, ...legacy].map((user) => [user.id, user])).values()];
       check(users.length === 1, "INVALID_DESTINATION", 404);
       const recipient = users[0];
-      check(recipient.role === "CUSTOMER" &&
+      check(recipient.id !== a.uid && recipient.role === "CUSTOMER" &&
         (recipient.status === "ACTIVE" ? recipient.active !== false : recipient.status === undefined && recipient.active === true),
         "INVALID_DESTINATION", 404);
       const accounts = await t.list("accounts", { ownerUid: recipient.id, type: "CHECKING", status: "ACTIVE" }, { limit: 2 });
-      check(accounts.length === 1 && accounts[0].id !== source.id && accounts[0].currency === "VND", "INVALID_DESTINATION", 404);
+      check(accounts.length === 1 && accounts[0].id !== sourceId && accounts[0].currency === "VND", "INVALID_DESTINATION", 404);
       return { accountId: accounts[0].id, fullName: recipient.fullName ?? "" };
     });
   });
@@ -73,6 +84,9 @@ export function registerTransfersRoutes(route: Route, d: AppDependencies) {
   route("post", "/transfers/:id/commit", async (a, r) => {
     const id = String(r.params.id);
     const intent = await d.bank.security.describe(a, id);
+    if (intent.paymentMethod === "STRIPE_CARD") {
+      return d.payments.createStripeTransferPayment(a, id, "INTERNAL_TRANSFER");
+    }
     if (intent.provider === "STRIPE_TREASURY") {
       check(d.stripeSandboxMovements, "SETUP_REQUIRED", 503);
       return d.stripeSandboxMovements.commit(a, id, "TRANSFER");

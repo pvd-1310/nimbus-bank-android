@@ -3,17 +3,24 @@ package com.example.final_term.ui.customer;
 import android.content.Context;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.ListPopupWindow;
 import android.widget.TextView;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.content.ContextCompat;
 
 import com.example.final_term.R;
 import com.example.final_term.data.ReadModelResult;
 import com.example.final_term.data.ReadModels.AccountSummary;
 import com.example.final_term.data.ReadSummaryFormatter;
+import com.example.final_term.databinding.ItemThemedDialogChoiceBinding;
 import com.example.final_term.databinding.ViewTransactionAccountBinding;
 import com.example.final_term.ui.common.AccountSourcePresentation;
 import com.example.final_term.ui.common.ThemedDialogBuilder;
@@ -31,8 +38,11 @@ final class TransactionAccountPicker {
     private final Selection selection = new Selection();
     private String ownerName = "";
     private boolean deposit;
+    private boolean allowStripeSource;
+    private boolean stripeSelected;
     private boolean editable = true;
     private AlertDialog dialog;
+    private ListPopupWindow popupMenu;
 
     TransactionAccountPicker(ViewTransactionAccountBinding binding, EditText amountInput,
             TextView amountWarning, @Nullable String selectedId, Runnable onChange) {
@@ -56,16 +66,44 @@ final class TransactionAccountPicker {
 
     void setRole(boolean deposit) {
         this.deposit = deposit;
+        if (deposit) stripeSelected = false;
         binding.accountRole.setText(deposit ? R.string.transaction_account_deposit : R.string.source_account);
         binding.fundingMethod.setVisibility(deposit ? View.VISIBLE : View.GONE);
         dismiss();
         updateView();
     }
 
+    void setAllowStripeSource(boolean allow) {
+        this.allowStripeSource = allow;
+        if (!allow) stripeSelected = false;
+        if (allow) {
+            binding.accountBalance.setTextSize(18);
+            binding.accountName.setTextSize(13);
+            binding.changeAccount.setText(null);
+            binding.changeAccount.setContentDescription(context.getString(R.string.payment_source_change_description));
+            int pad = dp(16);
+            binding.changeAccount.setPaddingRelative(pad, 0, pad, 0);
+            binding.changeAccount.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                    0, 0, R.drawable.ic_payment_source_dropdown, 0);
+            binding.getRoot().setOnClickListener(view -> {
+                if (editable) showOptions();
+            });
+        } else {
+            binding.changeAccount.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0);
+            binding.getRoot().setOnClickListener(null);
+            binding.getRoot().setClickable(false);
+        }
+        updateView();
+    }
+
+    boolean isStripeSelected() {
+        return allowStripeSource && stripeSelected;
+    }
+
     void setEditable(boolean editable) {
         this.editable = editable;
         if (!editable) dismiss();
-        binding.changeAccount.setEnabled(editable && selection.status == ReadModelResult.Status.SUCCESS);
+        binding.changeAccount.setEnabled(editable && (allowStripeSource || selection.status == ReadModelResult.Status.SUCCESS));
     }
 
     void clear() {
@@ -85,18 +123,23 @@ final class TransactionAccountPicker {
 
     void setAccounts(ReadModelResult<List<AccountSummary>> result) {
         selection.update(result);
+        if (allowStripeSource && (selection.status == ReadModelResult.Status.SUCCESS || selection.status == ReadModelResult.Status.EMPTY)
+                && selection.accounts.isEmpty()) {
+            stripeSelected = true;
+        }
         updateView();
     }
 
     @Nullable String selectedId() {
-        return selection.id;
+        return stripeSelected ? null : selection.id;
     }
 
     @Nullable AccountSummary selectedAccount() {
-        return selection.status == ReadModelResult.Status.SUCCESS ? selection.selected() : null;
+        return !stripeSelected && selection.status == ReadModelResult.Status.SUCCESS ? selection.selected() : null;
     }
 
     boolean exceedsAvailable(long amount) {
+        if (stripeSelected) return false;
         AccountSummary account = selectedAccount();
         return !deposit && account != null && account.availableMinor != null && amount > account.availableMinor;
     }
@@ -125,6 +168,19 @@ final class TransactionAccountPicker {
     }
 
     private void render() {
+        if (isStripeSelected()) {
+            binding.accountBalance.setText(R.string.payment_source_stripe);
+            binding.accountBalance.setVisibility(View.VISIBLE);
+            binding.accountBalance.setContentDescription(null);
+            binding.accountName.setVisibility(View.GONE);
+            binding.accountStatus.setVisibility(View.GONE);
+            binding.changeAccount.setVisibility(View.VISIBLE);
+            binding.changeAccount.setText(null);
+            binding.changeAccount.setEnabled(editable);
+            renderAmountWarning();
+            return;
+        }
+        binding.accountName.setVisibility(View.VISIBLE);
         AccountSummary account = selection.selected();
         if (account != null) {
             binding.accountName.setText(label(account));
@@ -148,10 +204,14 @@ final class TransactionAccountPicker {
             status = context.getString(R.string.transaction_account_reselect);
         }
         showText(binding.accountStatus, status);
-        boolean canChoose = selection.accounts.size() > 1 || (account == null && !selection.accounts.isEmpty());
+        boolean canChoose = allowStripeSource || selection.accounts.size() > 1 || (account == null && !selection.accounts.isEmpty());
         binding.changeAccount.setVisibility(canChoose ? View.VISIBLE : View.GONE);
-        binding.changeAccount.setText(account == null ? R.string.transaction_account_choose : R.string.transaction_account_change);
-        binding.changeAccount.setEnabled(editable && selection.status == ReadModelResult.Status.SUCCESS);
+        if (allowStripeSource) {
+            binding.changeAccount.setText(null);
+        } else {
+            binding.changeAccount.setText(account == null ? R.string.transaction_account_choose : R.string.transaction_account_change);
+        }
+        binding.changeAccount.setEnabled(editable && (allowStripeSource || selection.status == ReadModelResult.Status.SUCCESS));
         renderAmountWarning();
     }
 
@@ -168,6 +228,10 @@ final class TransactionAccountPicker {
     }
 
     private void showOptions() {
+        if (allowStripeSource) {
+            showDropdownOptions();
+            return;
+        }
         List<AccountSummary> options = selection.accounts;
         CharSequence[] labels = new CharSequence[options.size()];
         int checked = -1;
@@ -191,10 +255,88 @@ final class TransactionAccountPicker {
                 .show();
     }
 
+    private void showDropdownOptions() {
+        if (!editable) return;
+        dismiss();
+        boolean showAccounts = selection.status == ReadModelResult.Status.SUCCESS && !selection.accounts.isEmpty();
+        List<AccountSummary> options = showAccounts ? selection.accounts : List.of();
+        List<String> labels = new ArrayList<>();
+        labels.add(context.getString(R.string.payment_source_stripe));
+        int checked = isStripeSelected() ? 0 : -1;
+        if (showAccounts) {
+            for (AccountSummary account : options) {
+                String number = AccountSourcePresentation.number(context, account.id, account.accountNumber);
+                if (!isStripeSelected() && account.id.equals(selection.id)) {
+                    checked = labels.size();
+                }
+                labels.add(context.getString(R.string.transaction_account_name,
+                        context.getString(R.string.transaction_account_checking), number));
+            }
+        } else {
+            int label = selection.status == ReadModelResult.Status.LOADING ? R.string.transaction_account_loading
+                    : selection.status == ReadModelResult.Status.ERROR ? R.string.transaction_account_load_error
+                    : R.string.transaction_account_unavailable;
+            labels.add(context.getString(label));
+        }
+
+        int selectedPosition = checked;
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(context, R.layout.item_themed_dialog_choice, labels) {
+            @Override public boolean areAllItemsEnabled() { return showAccounts; }
+            @Override public boolean isEnabled(int position) { return position == 0 || showAccounts; }
+
+            @NonNull @Override public View getView(int position, @Nullable View view, @NonNull ViewGroup parent) {
+                ItemThemedDialogChoiceBinding row = view == null
+                        ? ItemThemedDialogChoiceBinding.inflate(LayoutInflater.from(getContext()), parent, false)
+                        : ItemThemedDialogChoiceBinding.bind(view);
+                boolean selected = position == selectedPosition;
+                row.choiceLabel.setText(getItem(position));
+                row.choiceLabel.setTextColor(ContextCompat.getColor(getContext(),
+                        selected ? R.color.navy_deep : isEnabled(position) ? R.color.ink : R.color.ink_muted));
+                row.choiceCheckIcon.setVisibility(selected ? View.VISIBLE : View.INVISIBLE);
+                row.getRoot().setSelected(selected);
+                return row.getRoot();
+            }
+        };
+
+        ListPopupWindow menu = new ListPopupWindow(context);
+        popupMenu = menu;
+        View anchor = binding.getRoot();
+        menu.setAnchorView(anchor);
+        menu.setWidth(anchor.getWidth());
+        menu.setVerticalOffset(dp(4));
+        menu.setModal(true);
+        menu.setBackgroundDrawable(ContextCompat.getDrawable(context, R.drawable.bg_nimbus_dropdown_popup));
+        menu.setAdapter(adapter);
+        menu.setOnItemClickListener((parent, view, position, id) -> {
+            dismiss();
+            if (!editable) return;
+            if (position == 0) {
+                stripeSelected = true;
+                updateView();
+            } else if (showAccounts) {
+                stripeSelected = false;
+                selection.id = options.get(position - 1).id;
+                updateView();
+            }
+        });
+        menu.setOnDismissListener(() -> {
+            if (popupMenu == menu) popupMenu = null;
+        });
+        menu.show();
+    }
+
+    private int dp(int value) {
+        return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
+
     void dismiss() {
         if (dialog != null) {
             dialog.dismiss();
             dialog = null;
+        }
+        if (popupMenu != null) {
+            popupMenu.dismiss();
+            popupMenu = null;
         }
     }
 

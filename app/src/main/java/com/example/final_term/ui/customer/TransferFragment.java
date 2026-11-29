@@ -153,6 +153,7 @@ public final class TransferFragment extends Fragment {
         api = app.getAppContainer().getBackendApiClient();
         accountPicker = new TransactionAccountPicker(binding.transactionAccount, binding.amountInput,
                 binding.amountWarning, selectedAccountId, this::updateSubmitButton);
+        accountPicker.setAllowStripeSource(cashOperation == null);
         if (initialCashAmount != null) binding.amountInput.setText(initialCashAmount);
         if (BuildConfig.STRIPE_PUBLISHABLE_KEY.startsWith("pk_test_")) {
             PaymentConfiguration.init(requireContext(), BuildConfig.STRIPE_PUBLISHABLE_KEY);
@@ -452,8 +453,9 @@ public final class TransferFragment extends Fragment {
     }
 
     private void validateAndProceedToConfirm() {
-        ReadModels.AccountSummary account = accountPicker.selectedAccount();
-        if (account == null) return;
+        boolean stripeSource = accountPicker.isStripeSelected();
+        ReadModels.AccountSummary account = stripeSource ? null : accountPicker.selectedAccount();
+        if (!stripeSource && account == null) return;
         String target = text(binding.targetInput.getText());
         String amount = text(binding.amountInput.getText());
         if (!validTarget(target) || (!Phase2Presentation.validRequestAmount(amount) || getCurrentAmount() <= 0)) {
@@ -466,8 +468,8 @@ public final class TransferFragment extends Fragment {
             return;
         }
         long amountMinor = getCurrentAmount();
-        if (accountPicker.exceedsAvailable(amountMinor)) return;
-        confirmedSource = account.id;
+        if (!stripeSource && accountPicker.exceedsAvailable(amountMinor)) return;
+        confirmedSource = account == null ? null : account.id;
         if (!Phase2Presentation.requiresRecipientLookup(cashOperation, external)) {
             navigateToTransactionFlow(target, amountMinor, account);
             return;
@@ -476,13 +478,15 @@ public final class TransferFragment extends Fragment {
         setBusy(true);
         status("Đang tìm người nhận…");
         try {
-            String body = new JSONObject().put("sourceAccountId", confirmedSource)
-                    .put("destinationPhone", target).toString();
+            JSONObject lookup = new JSONObject().put("destinationPhone", target);
+            if (confirmedSource != null) lookup.put("sourceAccountId", confirmedSource);
+            String body = lookup.toString();
             api.post("/transfers/recipient", body).addOnCompleteListener(task -> {
                 if (binding != view) return;
                 setBusy(false);
-                ReadModels.AccountSummary selected = accountPicker.selectedAccount();
-                if (selected == null || !account.id.equals(selected.id) || accountPicker.exceedsAvailable(amountMinor)) {
+                ReadModels.AccountSummary selected = stripeSource ? null : accountPicker.selectedAccount();
+                if (!stripeSource && (selected == null || account == null
+                        || !account.id.equals(selected.id) || accountPicker.exceedsAvailable(amountMinor))) {
                     status("");
                     return;
                 }
@@ -553,17 +557,18 @@ public final class TransferFragment extends Fragment {
         });
     }
 
-    private void navigateToTransactionFlow(String target, long amountMinor, ReadModels.AccountSummary account) {
+    private void navigateToTransactionFlow(String target, long amountMinor, @Nullable ReadModels.AccountSummary account) {
         if (binding == null) return;
         String note = text(binding.noteInput.getText());
+        String sourceId = account == null ? null : account.id;
         TransactionFlowRequest flowRequest;
         if (cashOperation != null) {
             flowRequest = cardTopup()
-                    ? TransactionFlowRequest.deposit(account.id, amountMinor, "VND")
-                    : TransactionFlowRequest.withdrawal(account.id, amountMinor, "VND");
+                    ? TransactionFlowRequest.deposit(sourceId, amountMinor, "VND")
+                    : TransactionFlowRequest.withdrawal(sourceId, amountMinor, "VND");
         } else if (external) {
             flowRequest = TransactionFlowRequest.externalTransfer(
-                    account.id,
+                    sourceId,
                     amountMinor,
                     "VND",
                     externalBankCode,
@@ -573,7 +578,7 @@ public final class TransferFragment extends Fragment {
                     note);
         } else {
             flowRequest = TransactionFlowRequest.internalTransfer(
-                    account.id,
+                    sourceId,
                     amountMinor,
                     "VND",
                     recipientAccountId,
@@ -581,8 +586,10 @@ public final class TransferFragment extends Fragment {
                     target,
                     note);
         }
-        Navigation.findNavController(requireView()).navigate(R.id.transactionFlow,
-                flowRequest.withSourceLabel(accountPicker.label(account)).toBundle());
+        flowRequest = account != null
+                ? flowRequest.withSourceLabel(accountPicker.label(account))
+                : flowRequest.withSourceLabel(getString(R.string.payment_source_stripe));
+        Navigation.findNavController(requireView()).navigate(R.id.transactionFlow, flowRequest.toBundle());
     }
 
     private void bindConfirmationView() {
@@ -1217,7 +1224,8 @@ public final class TransferFragment extends Fragment {
         if (binding == null) return;
         boolean editable = !busy && !completed;
         binding.submitButton.setEnabled(editable && (confirmedSource != null || requestId != null));
-        binding.btnProceedToConfirm.setEnabled(editable && accountPicker.selectedAccount() != null);
+        binding.btnProceedToConfirm.setEnabled(editable
+                && (accountPicker.isStripeSelected() || accountPicker.selectedAccount() != null));
         accountPicker.setEditable(editable);
         binding.targetInput.setEnabled(editable);
         binding.amountInput.setEnabled(editable);

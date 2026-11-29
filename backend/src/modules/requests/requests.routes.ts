@@ -10,7 +10,15 @@ const demo = z.object({
 });
 export function registerRequestsRoutes(route: Route, d: AppDependencies) {
   const cash = demo.extend({ type: z.enum(["DEPOSIT", "WITHDRAWAL"]) }).strict();
-  const external = demo.extend({ bankCode: z.enum(externalBankCodes), beneficiaryAccount: z.string().regex(/^0{9}[12]$/) }).strict();
+  const external = z.object({
+    requestId: id,
+    accountId: id.optional(),
+    amountMinor: amount,
+    currency,
+    paymentMethod: z.enum(["NIMBUS_ACCOUNT", "STRIPE_CARD"]).optional(),
+    bankCode: z.enum(externalBankCodes),
+    beneficiaryAccount: z.string().regex(/^0{9}[12]$/),
+  }).strict();
   route("post", "/money-requests", (a, r) =>
     d.bank.requests.create(
       a,
@@ -42,7 +50,11 @@ export function registerRequestsRoutes(route: Route, d: AppDependencies) {
   );
   route("post", "/demo-movements/:id/commit", async (a, r) => {
     const id = String(r.params.id);
-    if ((await d.bank.security.describe(a, id)).provider === "STRIPE_TREASURY") {
+    const intent = await d.bank.security.describe(a, id);
+    if (intent.kind === "DEMO_MOVEMENT" && intent.movement === "EXTERNAL_TRANSFER" && intent.paymentMethod === "STRIPE_CARD") {
+      return d.payments.createStripeTransferPayment(a, id, "EXTERNAL_TRANSFER");
+    }
+    if (intent.provider === "STRIPE_TREASURY") {
       check(d.stripeSandboxMovements, "SETUP_REQUIRED", 503);
       return d.stripeSandboxMovements.commit(a, id, "DEMO_MOVEMENT");
     }

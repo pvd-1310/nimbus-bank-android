@@ -102,6 +102,43 @@ describe("banking invariants", () => {
     expect(rows.reduce((n, x) => n + x.signedMinor, 0)).toBe(0);
     expect((await s.run((t) => t.get("accounts/b")))!.availableMinor).toBe(400);
   });
+  it("moves principal between a customer's checking and savings accounts once per intent", async () => {
+    await s.run(async (t) => {
+      t.set("accounts/sav", { ownerUid: "alice", type: "SAVINGS", currency: "VND",
+        status: "ACTIVE", availableMinor: 400, bookedMinor: 400, version: 0 });
+      t.set("savingsDetails/sav", { principalMinor: 400, openedAt: now - 10 * 86_400_000 });
+    });
+    for (const [requestId, sourceAccountId, destinationAccountId, amountMinor] of [
+      ["savings-in", "a", "sav", 300], ["savings-out", "sav", "a", 100],
+    ] as const) {
+      const intent = await b.transfers.intent(customer, {
+        requestId, sourceAccountId, destinationAccountId, amountMinor, currency: "VND",
+      });
+      const { challengeId, code } = await b.security.challenge(customer, intent.id);
+      await b.security.verify(customer, intent.id, challengeId, code);
+      const result = await b.transfers.commit(customer, intent.id);
+      expect(await b.transfers.commit(customer, intent.id)).toEqual(result);
+    }
+    expect(await s.run((t) => t.get("accounts/a"))).toMatchObject({ availableMinor: 800, bookedMinor: 800 });
+    expect(await s.run((t) => t.get("accounts/sav"))).toMatchObject({ availableMinor: 600, bookedMinor: 600 });
+    expect(await s.run((t) => t.get("savingsDetails/sav"))).toMatchObject({
+      principalMinor: 600, principalDayAdjustment: 2000,
+    });
+    const entries = await s.run((t) => t.list("ledgerEntries"));
+    expect(entries).toHaveLength(4);
+    expect(entries.reduce((sum, entry) => sum + entry.signedMinor, 0)).toBe(0);
+  });
+  it("refuses savings transfers involving another customer's account", async () => {
+    await s.run(async (t) => {
+      t.set("accounts/sav", { ownerUid: "alice", type: "SAVINGS", currency: "VND",
+        status: "ACTIVE", availableMinor: 400, bookedMinor: 400, version: 0 });
+      t.set("savingsDetails/sav", { principalMinor: 400, openedAt: now });
+    });
+    await expect(b.transfers.intent(customer, {
+      requestId: "savings-other-customer", sourceAccountId: "sav", destinationAccountId: "b",
+      amountMinor: 100, currency: "VND",
+    })).rejects.toMatchObject({ code: "INVALID_ACCOUNT" });
+  });
   it("rejects changed payload for same request id", async () => {
     await authorized();
     await expect(

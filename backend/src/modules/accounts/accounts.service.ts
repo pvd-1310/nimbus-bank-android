@@ -3,7 +3,7 @@ import type { Doc } from "../../core/store.js";
 import { check } from "../../shared/errors.js";
 import { queryOptions } from "../../shared/pagination.js";
 import type { Actor } from "../auth/auth.types.js";
-import { mortgageSchedule, savingsMonthlyEstimate } from "./calculations.js";
+import { mortgageSchedule, savingsElapsedDays, savingsMaturityInterest, savingsMonthlyEstimate } from "./calculations.js";
 export class AccountService {
   constructor(private bank: Banking) {}
   async details(a: Actor, id: string) {
@@ -154,8 +154,10 @@ export class AccountService {
         : (typeof detail.openedAt === "number" && typeof detail.maturityAt === "number"
             ? Math.max(1, Math.round((detail.maturityAt - detail.openedAt) / (30 * 86_400_000)))
             : 12);
-      const maturityProfitMinor = Math.round(
-        detail.principalMinor * (currentPolicy.annualRateBasisPoints / 10000) * (termMonths / 12),
+      const maturityProfitMinor = savingsMaturityInterest(
+        detail.principalMinor, detail.principalDayAdjustment ?? 0,
+        savingsElapsedDays(detail.openedAt ?? now, detail.maturityAt ?? (detail.openedAt ?? now) + termMonths * 30 * 86_400_000),
+        termMonths, currentPolicy.annualRateBasisPoints,
       );
       return {
         demo: acc.demo === true,

@@ -5,6 +5,7 @@ import { check, Fault, key, minor } from "../../shared/errors.js";
 import { formatVnd } from "../notifications/notifications.service.js";
 import type { Actor } from "../auth/auth.types.js";
 import { intentDigest } from "../security/intent.js";
+import { savingsElapsedDays } from "../accounts/calculations.js";
 
 const transferRejections = new Set([
   "INVALID_DESTINATION", "ACCOUNT_INACTIVE", "CURRENCY_MISMATCH",
@@ -12,21 +13,41 @@ const transferRejections = new Set([
   "AMOUNT_OVERFLOW", "EXPIRED", "INVALID_ACCOUNT",
 ]);
 
+function savingsInTransfer(src: Doc, dst: Doc, ownerUid: string) {
+  if (src.type === "SAVINGS" || dst.type === "SAVINGS") {
+    check(dst.ownerUid === ownerUid &&
+      ((src.type === "SAVINGS" && dst.type === "CHECKING") ||
+       (src.type === "CHECKING" && dst.type === "SAVINGS")), "INVALID_ACCOUNT", 409);
+    return true;
+  }
+  check(src.type !== "MORTGAGE" && dst.type !== "MORTGAGE" &&
+    (src.demo === true) === (dst.demo === true), "INVALID_ACCOUNT", 409);
+  return false;
+}
+
 export class TransferService {
   constructor(private bank: Banking) {}
   async intent(a: Actor, input: Doc) {
     check(a.role === "CUSTOMER", "FORBIDDEN", 403);
     key(input.requestId);
-    key(input.sourceAccountId);
+    const paymentMethod = input.paymentMethod === "STRIPE_CARD" ? "STRIPE_CARD" : "NIMBUS_ACCOUNT";
+    if (paymentMethod === "NIMBUS_ACCOUNT") key(input.sourceAccountId);
     const destinationInput = String(input.destinationAccountId);
     minor(input.amountMinor);
     check(/^[A-Z]{3}$/.test(input.currency), "INVALID_CURRENCY");
-    const payload = {
-      sourceAccountId: input.sourceAccountId,
-      destinationAccountId: destinationInput,
-      amountMinor: input.amountMinor,
-      currency: input.currency,
-    };
+    const payload = paymentMethod === "STRIPE_CARD"
+      ? {
+          paymentMethod,
+          destinationAccountId: destinationInput,
+          amountMinor: input.amountMinor,
+          currency: input.currency,
+        }
+      : {
+          sourceAccountId: input.sourceAccountId,
+          destinationAccountId: destinationInput,
+          amountMinor: input.amountMinor,
+          currency: input.currency,
+        };
     const hash = digest(payload),
       id = digest([a.uid, "TRANSFER", input.requestId]);
     return this.bank.store.run(async (t) => {
@@ -42,9 +63,11 @@ export class TransferService {
           faceRequired: old.faceRequired ?? false,
         };
       }
-      const src = await this.bank.owned(t, a, input.sourceAccountId);
+      const src = paymentMethod === "NIMBUS_ACCOUNT"
+        ? await this.bank.owned(t, a, input.sourceAccountId)
+        : undefined;
       let destinationAccountId = destinationInput;
-      if (/^(?:0[0-9]{9}|\+84[0-9]{9})$/.test(destinationInput)) {
+      if (!input.directDestination && /^(?:0[0-9]{9}|\+84[0-9]{9})$/.test(destinationInput)) {
         const localPhone = destinationInput.startsWith("+84") ? "0" + destinationInput.slice(3) : destinationInput;
         const [canonical, legacy] = await Promise.all([
           t.list("users", { contactPhone: "+84" + localPhone.slice(1) }, { limit: 2 }),
@@ -62,24 +85,30 @@ export class TransferService {
       } else key(destinationAccountId);
       const dst = await t.get("accounts/" + destinationAccountId);
       check(
-        dst && src.id !== destinationAccountId,
+        dst && (src ? src.id !== destinationAccountId : dst.ownerUid !== a.uid),
         "INVALID_DESTINATION",
       );
-      check(
-        src.status === "ACTIVE" && dst.status === "ACTIVE",
-        "ACCOUNT_INACTIVE",
-      );
-      check(src.type !== "MORTGAGE" && dst.type !== "MORTGAGE" &&
-        (src.demo === true) === (dst.demo === true), "INVALID_ACCOUNT", 409);
-      check(
-        src.currency === input.currency && dst.currency === input.currency,
-        "CURRENCY_MISMATCH",
-      );
-      check(src.availableMinor >= input.amountMinor, "INSUFFICIENT_FUNDS", 409);
-      const policy = await t.get("checkingDetails/" + input.sourceAccountId);
-      const policyDigest = digest(policy ?? {});
+      if (src) {
+        check(
+          src.status === "ACTIVE" && dst.status === "ACTIVE",
+          "ACCOUNT_INACTIVE",
+        );
+        savingsInTransfer(src, dst, a.uid);
+        check(
+          src.currency === input.currency && dst.currency === input.currency,
+          "CURRENCY_MISMATCH",
+        );
+        check(src.availableMinor >= input.amountMinor, "INSUFFICIENT_FUNDS", 409);
+      } else {
+        check(dst.status === "ACTIVE", "ACCOUNT_INACTIVE");
+        check(dst.type === "CHECKING", "INVALID_ACCOUNT", 409);
+        check(dst.currency === input.currency, "CURRENCY_MISMATCH");
+      }
+      const policy = src ? await t.get("checkingDetails/" + input.sourceAccountId) : undefined;
+      const policyDigest = digest(policy ?? (src ? {} : { paymentMethod }));
       const d = {
         ...payload,
+        ...(src ? { sourceId: input.sourceAccountId } : { sourceId: "STRIPE", paymentMethod }),
         destinationAccountId,
         id,
         actorUid: a.uid,
@@ -165,8 +194,7 @@ export class TransferService {
         dst && src.status === "ACTIVE" && dst.status === "ACTIVE",
         "ACCOUNT_INACTIVE",
       );
-      check(src.type !== "MORTGAGE" && dst.type !== "MORTGAGE" &&
-        (src.demo === true) === (dst.demo === true), "INVALID_ACCOUNT", 409);
+      const savingsMovement = savingsInTransfer(src, dst, a.uid);
       check(
         src.currency === i.currency && dst.currency === i.currency,
         "CURRENCY_MISMATCH",
@@ -197,6 +225,23 @@ export class TransferService {
           Number.isSafeInteger(dst.availableMinor + i.amountMinor),
         "AMOUNT_OVERFLOW",
       );
+      if (savingsMovement) {
+        const withdrawing = src.type === "SAVINGS";
+        const savings = withdrawing ? src : dst;
+        const savingsId = withdrawing ? i.sourceAccountId : i.destinationAccountId;
+        const path = "savingsDetails/" + savingsId;
+        const detail = await t.get(path);
+        check(detail, "INVALID_ACCOUNT", 409);
+        const change = withdrawing ? -i.amountMinor : i.amountMinor;
+        const now = this.bank.now();
+        const openedAt = detail.openedAt ?? now;
+        const days = savingsElapsedDays(openedAt, Math.min(now, detail.maturityAt ?? now));
+        const principalMinor = savings.bookedMinor + change;
+        const principalDayAdjustment = (detail.principalDayAdjustment ?? 0) + change * days;
+        check(principalMinor >= 0, "INSUFFICIENT_FUNDS", 409);
+        check(Number.isSafeInteger(principalMinor) && Number.isSafeInteger(principalDayAdjustment), "AMOUNT_OVERFLOW", 409);
+        t.set(path, { ...detail, openedAt, principalMinor, principalDayAdjustment });
+      }
       for (const [account, accountId, sign] of [
         [src, i.sourceAccountId, -1],
         [dst, i.destinationAccountId, 1],
@@ -207,7 +252,7 @@ export class TransferService {
           availableMinor: account.availableMinor + amount,
           bookedMinor: account.bookedMinor + amount,
           balanceMinor: account.bookedMinor + amount,
-          version: account.version + 1,
+          version: (account.version ?? 0) + 1,
         });
         t.set("ledgerEntries/" + id + "_" + (sign < 0 ? "debit" : "credit"), {
           transactionId: id,
@@ -233,8 +278,9 @@ export class TransferService {
         currency: i.currency,
         status: "SETTLED",
         balanceAfterMinor: src.bookedMinor - i.amountMinor,
-        ...(typeof recipientUser?.fullName === "string" ? { counterpartyName: recipientUser.fullName } : {}),
-        ...(typeof recipientUser?.contactPhone === "string" ? { destinationPhone: recipientUser.contactPhone } : {}),
+        ...(savingsMovement ? { counterpartyName: dst.type === "SAVINGS" ? "Tài khoản tiết kiệm" : "Tài khoản thanh toán" }
+          : typeof recipientUser?.fullName === "string" ? { counterpartyName: recipientUser.fullName } : {}),
+        ...(!savingsMovement && typeof recipientUser?.contactPhone === "string" ? { destinationPhone: recipientUser.contactPhone } : {}),
         committedAt: this.bank.now(),
       };
       t.set("transactions/" + id, tx);
@@ -248,7 +294,8 @@ export class TransferService {
         currency: i.currency,
         status: "SETTLED",
         balanceAfterMinor: dst.bookedMinor + i.amountMinor,
-        ...(typeof senderUser?.fullName === "string" ? { counterpartyName: senderUser.fullName } : {}),
+        ...(savingsMovement ? { counterpartyName: src.type === "SAVINGS" ? "Tài khoản tiết kiệm" : "Tài khoản thanh toán" }
+          : typeof senderUser?.fullName === "string" ? { counterpartyName: senderUser.fullName } : {}),
         committedAt: this.bank.now(),
       });
       const senderNotifEnabled = await this.bank.notifications.isTransactionEnabled(t, a.uid);
@@ -259,8 +306,9 @@ export class TransferService {
         id: digest([id, a.uid]),
         ownerUid: a.uid,
         type: "TRANSACTION",
-        title: "Chuyển tiền thành công",
-        body: `-${formatVnd(i.amountMinor)} tới ${recipientUser?.fullName ?? i.destinationAccountId}. Số dư mới: ${formatVnd(src.bookedMinor - i.amountMinor)}`,
+        title: savingsMovement ? dst.type === "SAVINGS" ? "Nạp tiết kiệm thành công" : "Rút tiết kiệm thành công"
+          : "Chuyển tiền thành công",
+        body: `-${formatVnd(i.amountMinor)} tới ${tx.counterpartyName ?? i.destinationAccountId}. Số dư mới: ${formatVnd(src.bookedMinor - i.amountMinor)}`,
         refId: id,
       }, senderNotifEnabled);
       if (dst.ownerUid !== a.uid) {

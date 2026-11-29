@@ -224,6 +224,75 @@ export class Payments {
     };
   }
 
+  async createStripeTransferPayment(
+    a: Actor,
+    id: string,
+    purpose: "INTERNAL_TRANSFER" | "EXTERNAL_TRANSFER",
+  ) {
+    check(this.provider, "SETUP_REQUIRED", 503);
+    key(id);
+    const payment = await this.bank.store.run<Doc>(async (t) => {
+      await this.bank.authorize(t, a);
+      const existing = await t.get("payments/" + id);
+      if (existing) {
+        check(existing.ownerUid === a.uid && existing.purpose === purpose, "IDEMPOTENCY_CONFLICT", 409);
+        return existing;
+      }
+      const intent = await this.bank.transfers.getIntent(t, a, id);
+      const expectedKind = purpose === "INTERNAL_TRANSFER"
+        ? intent.kind === "TRANSFER"
+        : intent.kind === "DEMO_MOVEMENT" && intent.movement === "EXTERNAL_TRANSFER";
+      check(expectedKind && intent.paymentMethod === "STRIPE_CARD" && intent.status === "CREATED", "INVALID_INTENT", 409);
+      await this.bank.security.consume(t, intent);
+      const record: Doc = {
+        id,
+        ownerUid: a.uid,
+        purpose,
+        destinationAccountId: intent.destinationAccountId,
+        ...(intent.bankCode ? {
+          bankCode: intent.bankCode,
+          destinationBankName: intent.destinationBankName,
+          beneficiaryAccount: intent.beneficiaryAccount,
+        } : {}),
+        amountMinor: intent.amountMinor,
+        currency: intent.currency,
+        status: "CREATED",
+        authorizationDigest: intent.digest,
+        createdAt: this.bank.now(),
+      };
+      t.set("payments/" + id, record);
+      t.set("transactionIntents/" + id, { ...intent, status: "COMMIT_PENDING" });
+      this.bank.audit(t, a, purpose + "_PAYMENT_CREATE", id, intent.requestId);
+      return record;
+    });
+    if (payment.status === "SUCCEEDED") return { id, paymentId: id, gateway: "STRIPE", status: "SUCCEEDED" };
+    if (payment.status === "CANCELLED") return { id, paymentId: id, gateway: "STRIPE", status: "FAILED" };
+    check(payment.authorizationDigest, "REAUTHORIZE_REQUIRED", 409);
+    check(payment.providerId || this.bank.now() - payment.createdAt < 23 * 3_600_000, "PAYMENT_RECONCILIATION_REQUIRED", 409);
+    const customerId = await this.getOrCreateStripeCustomer(a.uid, this.provider);
+    const stripeIntent = payment.providerId
+      ? await this.provider.retrieve(payment.providerId)
+      : await this.provider.create(id, payment.amountMinor, payment.currency, customerId, purpose);
+    check(stripeIntent.metadata.paymentId === id && stripeIntent.metadata.purpose === purpose, "PROVIDER_MISMATCH", 409);
+    const stripeCustomer = typeof stripeIntent.customer === "string" ? stripeIntent.customer : stripeIntent.customer?.id;
+    check(stripeCustomer === customerId, "PROVIDER_MISMATCH", 409);
+    await this.bank.store.run(async (t) => {
+      const latest = await t.get("payments/" + id);
+      check(latest?.ownerUid === a.uid && latest.purpose === purpose, "NOT_FOUND", 404);
+      check(!latest.providerId || latest.providerId === stripeIntent.id, "PROVIDER_MISMATCH", 409);
+      t.set("payments/" + id, { ...latest, providerId: stripeIntent.id, status: latest.status === "CREATED" ? "PROCESSING" : latest.status });
+    });
+    return {
+      id,
+      paymentId: id,
+      gateway: "STRIPE",
+      status: "COMMIT_PENDING",
+      clientSecret: stripeIntent.client_secret,
+      customerId,
+      customerSessionClientSecret: await this.provider.createCustomerSession(customerId),
+    };
+  }
+
   async getTopup(a: Actor, id: string) {
     return this.bank.read(async (t) => {
       await this.bank.authorize(t, a);
@@ -437,29 +506,36 @@ export class Payments {
         p.amountMinor === o.amount && p.currency.toLowerCase() === o.currency,
         "PAYMENT_MISMATCH",
       );
-      const topup = p.purpose === "TOP_UP";
-      check(o.metadata?.purpose === (topup ? "TOP_UP" : "BILL_PAYMENT") || (!topup && !o.metadata?.purpose), "PAYMENT_PURPOSE_MISMATCH", 409);
-      const bill = topup ? undefined : await t.get("bills/" + p.billId);
+      const purpose = p.purpose ?? "BILL_PAYMENT";
+      const topup = purpose === "TOP_UP";
+      const internalTransfer = purpose === "INTERNAL_TRANSFER";
+      const externalTransfer = purpose === "EXTERNAL_TRANSFER";
+      const isTransfer = internalTransfer || externalTransfer;
+      check(o.metadata?.purpose === purpose || (purpose === "BILL_PAYMENT" && !o.metadata?.purpose), "PAYMENT_PURPOSE_MISMATCH", 409);
+      const bill = topup || isTransfer ? undefined : await t.get("bills/" + p.billId);
       if (topup) {
         const account = await t.get("accounts/" + p.accountId);
         check(account && account.ownerUid === p.ownerUid && account.type === "CHECKING" && account.currency === "VND" &&
           p.currency === "VND", "TOP_UP_ACCOUNT_MISMATCH", 409);
-      } else {
+      } else if (internalTransfer) {
+        const dst = await t.get("accounts/" + p.destinationAccountId);
+        check(dst && dst.status === "ACTIVE" && dst.type === "CHECKING" && dst.currency === p.currency, "INVALID_DESTINATION", 409);
+      } else if (!externalTransfer) {
         check(bill && bill.ownerUid === p.ownerUid && bill.amountMinor === p.amountMinor && bill.currency === p.currency,
           "INVOICE_MISMATCH");
       }
       const intent = await t.get("transactionIntents/" + id);
       if (p.authorizationDigest)
         check(intent && intent.digest === p.authorizationDigest && intent.digest === intentDigest(intent), "INVALID_INTENT");
-      if (success && topup && p.status === "SUCCEEDED" && await t.get("transactions/" + id)) return { duplicate: true };
-      if (success && !topup && p.status === "SUCCEEDED" && bill?.status === "PAID" &&
+      if (success && (topup || isTransfer) && p.status === "SUCCEEDED" && await t.get("transactions/" + id)) return { duplicate: true };
+      if (success && !topup && !isTransfer && p.status === "SUCCEEDED" && bill?.status === "PAID" &&
           bill.paymentId === id && p.providerId === o.id) {
-          if (!topup) await recordBillPayment(
+          await recordBillPayment(
             t, id, p, intent, previousEvent?.receivedAt ?? p.updatedAt ?? this.bank.now(),
           );
       }
       if (previousEvent) return { duplicate: true };
-      const lock = topup ? undefined : await t.get("billPaymentLocks/" + p.billId);
+      const lock = topup || isTransfer ? undefined : await t.get("billPaymentLocks/" + p.billId);
       if (p.status !== "SUCCEEDED" && p.status !== "CANCELLED") {
         const settledAt = this.bank.now();
         const status = success
@@ -495,6 +571,84 @@ export class Payments {
             type: "TRANSACTION",
             title: "Nạp tiền thành công",
             body: `+${p.amountMinor.toLocaleString("vi-VN")} ₫ đã được cộng vào tài khoản. Số dư mới: ${bookedMinor.toLocaleString("vi-VN")} ₫`,
+            refId: id,
+          }, notifEnabled);
+        } else if (success && internalTransfer) {
+          const [notifEnabled, dst, senderUser] = await Promise.all([
+            this.bank.notifications.isTransactionEnabled(t, p.ownerUid),
+            t.get("accounts/" + p.destinationAccountId),
+            t.get("users/" + p.ownerUid),
+          ]);
+          check(dst && dst.status === "ACTIVE" && dst.type === "CHECKING" && dst.currency === p.currency, "INVALID_DESTINATION", 409);
+          const dstNotifEnabled = await this.bank.notifications.isTransactionEnabled(t, dst.ownerUid);
+          const dstAvailable = dst.availableMinor + p.amountMinor;
+          const dstBooked = dst.bookedMinor + p.amountMinor;
+          check(Number.isSafeInteger(dstAvailable) && Number.isSafeInteger(dstBooked), "AMOUNT_OVERFLOW");
+          t.set("accounts/" + p.destinationAccountId, {
+            ...dst, availableMinor: dstAvailable, bookedMinor: dstBooked, balanceMinor: dstBooked, version: (dst.version ?? 0) + 1,
+          });
+          t.set("ledgerEntries/" + id + "_credit", {
+            transactionId: id, accountId: p.destinationAccountId, signedMinor: p.amountMinor,
+            amountMinor: p.amountMinor, direction: "CREDIT", currency: p.currency, postedAt: settledAt,
+          });
+          t.set("ledgerEntries/" + id + "_clearing", {
+            transactionId: id, accountId: "STRIPE_CLEARING", signedMinor: -p.amountMinor,
+            amountMinor: p.amountMinor, direction: "DEBIT", currency: p.currency, postedAt: settledAt,
+          });
+          t.set("transactions/" + id, {
+            ownerUid: p.ownerUid, actorUid: p.ownerUid, requestId: intent?.requestId ?? id,
+            type: "TRANSFER", paymentMethod: "STRIPE_CARD", sourceId: "STRIPE",
+            destinationAccountId: p.destinationAccountId, amountMinor: p.amountMinor,
+            currency: p.currency, status: "SETTLED", balanceAfterMinor: null, paymentId: id, committedAt: settledAt,
+          });
+          t.set("transactions/" + id + "_credit", {
+            ownerUid: dst.ownerUid, actorUid: p.ownerUid, requestId: intent?.requestId ?? id,
+            type: "TRANSFER_IN", accountId: p.destinationAccountId, sourceAccountId: "STRIPE",
+            destinationAccountId: p.destinationAccountId, amountMinor: p.amountMinor,
+            currency: p.currency, status: "SETTLED", balanceAfterMinor: dstBooked, paymentId: id, committedAt: settledAt,
+          });
+          this.bank.audit(t, { uid: p.ownerUid, role: "CUSTOMER", permissions: [] }, "STRIPE_TRANSFER_SETTLED", id, intent?.requestId);
+          this.bank.notifications.emit(t, {
+            id: `tx_out_${id}`,
+            ownerUid: p.ownerUid,
+            type: "TRANSACTION",
+            title: "Chuyển tiền thành công",
+            body: `-${p.amountMinor.toLocaleString("vi-VN")} ₫ từ Thẻ liên kết đến ${p.destinationAccountId}.`,
+            refId: id,
+          }, notifEnabled);
+          this.bank.notifications.emit(t, {
+            id: `tx_in_${id}`,
+            ownerUid: dst.ownerUid,
+            type: "TRANSACTION",
+            title: "Nhận tiền chuyển khoản",
+            body: `+${p.amountMinor.toLocaleString("vi-VN")} ₫ từ ${senderUser?.fullName ?? "Thẻ liên kết"}. Số dư mới: ${dstBooked.toLocaleString("vi-VN")} ₫`,
+            refId: id + "_credit",
+          }, dstNotifEnabled);
+        } else if (success && externalTransfer) {
+          const notifEnabled = await this.bank.notifications.isTransactionEnabled(t, p.ownerUid);
+          t.set("ledgerEntries/" + id + "_clearing", {
+            transactionId: id, accountId: "STRIPE_CLEARING", signedMinor: -p.amountMinor,
+            amountMinor: p.amountMinor, direction: "DEBIT", currency: p.currency, postedAt: settledAt,
+          });
+          t.set("ledgerEntries/" + id + "_external", {
+            transactionId: id, accountId: p.destinationAccountId, signedMinor: p.amountMinor,
+            amountMinor: p.amountMinor, direction: "CREDIT", currency: p.currency, postedAt: settledAt,
+          });
+          t.set("transactions/" + id, {
+            ownerUid: p.ownerUid, actorUid: p.ownerUid, requestId: intent?.requestId ?? id,
+            type: "EXTERNAL_TRANSFER", paymentMethod: "STRIPE_CARD", sourceId: "STRIPE",
+            destinationAccountId: p.destinationAccountId,
+            bankCode: p.bankCode, destinationBankName: p.destinationBankName, beneficiaryAccount: p.beneficiaryAccount,
+            amountMinor: p.amountMinor, currency: p.currency, status: "SETTLED",
+            balanceAfterMinor: null, paymentId: id, committedAt: settledAt,
+          });
+          this.bank.audit(t, { uid: p.ownerUid, role: "CUSTOMER", permissions: [] }, "STRIPE_EXTERNAL_TRANSFER_SETTLED", id, intent?.requestId);
+          this.bank.notifications.emit(t, {
+            id: `tx_ext_${id}`,
+            ownerUid: p.ownerUid,
+            type: "TRANSACTION",
+            title: "Chuyển tiền liên ngân hàng thành công",
+            body: `-${p.amountMinor.toLocaleString("vi-VN")} ₫ từ Thẻ liên kết đến ${p.destinationBankName ?? p.bankCode} (${p.beneficiaryAccount}).`,
             refId: id,
           }, notifEnabled);
         } else if (success) {

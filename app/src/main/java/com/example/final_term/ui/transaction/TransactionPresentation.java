@@ -163,6 +163,14 @@ public final class TransactionPresentation {
         String heroLabel;
 
         switch (req.kind) {
+            case SAVINGS_DEPOSIT:
+            case SAVINGS_WITHDRAWAL:
+                boolean deposit = req.kind == TransactionFlowRequest.Kind.SAVINGS_DEPOSIT;
+                headerTitle = deposit ? "Xác nhận nạp tiết kiệm" : "Xác nhận rút tiết kiệm";
+                heroLabel = deposit ? "Tổng tiền nạp" : "Tổng tiền rút";
+                addEntityRows(rows, req);
+                rows.add(DetailRow.method("Phương thức", req.methodLabel));
+                break;
             case INTERNAL_TRANSFER:
                 headerTitle = "Xác nhận chuyển tiền";
                 heroLabel = "Tổng số tiền chuyển";
@@ -257,10 +265,12 @@ public final class TransactionPresentation {
                 miniHeaderTitle = "BIÊN LAI CHUYỂN KHOẢN";
                 headline = pending ? "Đang xử lý chuyển tiền" : "Chuyển tiền thành công";
                 break;
+            case SAVINGS_DEPOSIT:
             case DEPOSIT:
                 miniHeaderTitle = "BIÊN LAI NẠP TIỀN";
                 headline = pending ? "Đang xử lý nạp tiền" : "Nạp tiền thành công";
                 break;
+            case SAVINGS_WITHDRAWAL:
             case WITHDRAWAL:
                 miniHeaderTitle = "BIÊN LAI RÚT TIỀN";
                 headline = pending ? "Đang xử lý rút tiền" : "Rút tiền thành công";
@@ -276,11 +286,17 @@ public final class TransactionPresentation {
         List<DetailRow> rows = new ArrayList<>();
         rows.add(DetailRow.copyable("Mã giao dịch", shortId, copyId));
         addEntityRows(rows, req);
-        if ((req.kind == TransactionFlowRequest.Kind.BILL_PAYMENT || req.kind == TransactionFlowRequest.Kind.ORDER_PAYMENT)
+        if ((req.kind == TransactionFlowRequest.Kind.BILL_PAYMENT
+                || req.kind == TransactionFlowRequest.Kind.ORDER_PAYMENT
+                || req.kind == TransactionFlowRequest.Kind.INTERNAL_TRANSFER
+                || req.kind == TransactionFlowRequest.Kind.EXTERNAL_TRANSFER)
                 && paymentMethod != null) {
-            if (rows.size() > 1 && "Nguồn thanh toán".equals(rows.get(1).label)) rows.remove(1);
+            boolean isTransfer = req.kind == TransactionFlowRequest.Kind.INTERNAL_TRANSFER
+                    || req.kind == TransactionFlowRequest.Kind.EXTERNAL_TRANSFER;
+            String sourceLabel = isTransfer ? "Tài khoản nguồn" : "Nguồn thanh toán";
+            if (rows.size() > 1 && sourceLabel.equals(rows.get(1).label)) rows.remove(1);
             boolean nimbus = "NIMBUS_ACCOUNT".equals(paymentMethod);
-            rows.add(1, DetailRow.wallet("Nguồn thanh toán", nimbus
+            rows.add(1, DetailRow.wallet(sourceLabel, nimbus
                     ? maskAccountLabel(paymentAccountId, "Tài khoản Nimbus") : "Thẻ (Stripe)"));
             rows.add(DetailRow.method("Phương thức", nimbus ? "Tài khoản Nimbus" : "Thẻ Stripe"));
         }
@@ -313,6 +329,11 @@ public final class TransactionPresentation {
 
     private static void addEntityRows(@NonNull List<DetailRow> rows, @NonNull TransactionFlowRequest req) {
         switch (req.kind) {
+            case SAVINGS_DEPOSIT:
+            case SAVINGS_WITHDRAWAL:
+                addSourceRow(rows, "Tài khoản nguồn", req);
+                rows.add(DetailRow.plain("Tài khoản nhận", req.recipientName));
+                break;
             case INTERNAL_TRANSFER:
                 addSourceRow(rows, "Tài khoản nguồn", req);
                 if (!isBlank(req.recipientName)) {

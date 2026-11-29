@@ -6,10 +6,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.InputType;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.ArrayAdapter;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -19,13 +22,18 @@ import androidx.fragment.app.Fragment;
 import androidx.navigation.Navigation;
 
 import com.example.final_term.R;
+import com.example.final_term.auth.UserRole;
 import com.example.final_term.core.FinalTermApplication;
 import com.example.final_term.data.ReadModelResult;
 import com.example.final_term.data.ReadModels;
 import com.example.final_term.data.ReadSummaryFormatter;
 import com.example.final_term.databinding.FragmentAccountDetailBinding;
 import com.example.final_term.ui.customer.Phase2Presentation;
+import com.example.final_term.ui.common.ThemedDialogBuilder;
+import com.example.final_term.ui.transaction.TransactionFlowRequest;
 import com.google.android.material.button.MaterialButtonToggleGroup;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -46,6 +54,7 @@ public class AccountDetailFragment extends Fragment {
     private String currentCurrency = "";
     private String loadedTermsKey = "";
     private String loadedHistoryFor = "";
+    private Long loadedSavingsBalance;
     private String requestedFrequency;
     private JSONArray scheduleItems;
     private int visibleScheduleItems = SCHEDULE_PAGE_SIZE;
@@ -85,6 +94,7 @@ public class AccountDetailFragment extends Fragment {
         binding.mortgageScheduleContainer.removeAllViews();
         loadedTermsKey = "";
         loadedHistoryFor = "";
+        loadedSavingsBalance = null;
         requestedFrequency = null;
         scheduleItems = null;
         visibleScheduleItems = SCHEDULE_PAGE_SIZE;
@@ -124,14 +134,16 @@ public class AccountDetailFragment extends Fragment {
                 return;
             }
             var repo = app.getAppContainer().getReadRepository();
-            var accounts = auth.getUser().getRole() == com.example.final_term.auth.UserRole.OFFICER
+            var accounts = auth.getUser().getRole() == UserRole.OFFICER
                     ? repo.observeAllAccountsForOfficer()
                     : repo.observeAccounts(auth.getUser().getUid());
-            accounts.observe(getViewLifecycleOwner(), result -> renderAccount(result, currentAccountId));
+            String customerUid = auth.getUser().getRole() == UserRole.CUSTOMER ? auth.getUser().getUid() : null;
+            accounts.observe(getViewLifecycleOwner(), result -> renderAccount(result, currentAccountId, customerUid));
         });
     }
 
-    private void renderAccount(ReadModelResult<List<ReadModels.AccountSummary>> result, String accountId) {
+    private void renderAccount(ReadModelResult<List<ReadModels.AccountSummary>> result, String accountId,
+                               @Nullable String customerUid) {
         List<ReadModels.AccountSummary> accounts = result.getData();
         String activeCheckingId = null;
         if (accounts != null) {
@@ -160,6 +172,22 @@ public class AccountDetailFragment extends Fragment {
                 binding.heroLabel.setText("Tổng tiền gửi tiết kiệm");
                 currentBalance = account.availableMinor != null ? account.availableMinor : account.balanceMinor;
                 binding.balanceText.setText(ReadSummaryFormatter.formatCurrency(currentBalance, currentCurrency));
+                if (!java.util.Objects.equals(loadedSavingsBalance, currentBalance)) {
+                    loadedSavingsBalance = currentBalance;
+                    loadedTermsKey = "";
+                    loadedHistoryFor = "";
+                }
+                List<ReadModels.AccountSummary> checkingAccounts = accounts.stream()
+                        .filter(candidate -> "CHECKING".equals(candidate.type) && "ACTIVE".equals(candidate.status)
+                                && "VND".equals(candidate.currency) && java.util.Objects.equals(customerUid, candidate.ownerUid))
+                        .collect(java.util.stream.Collectors.toList());
+                boolean canMove = customerUid != null && customerUid.equals(account.ownerUid)
+                        && "ACTIVE".equals(account.status) && "VND".equals(account.currency)
+                        && !checkingAccounts.isEmpty();
+                attachProductActionButton(binding.savingsContent, "savings_deposit_btn", "Nạp tiền", canMove,
+                        () -> showSavingsMovement(true, account, checkingAccounts));
+                attachProductActionButton(binding.savingsContent, "savings_withdraw_btn", "Rút tiền", canMove,
+                        () -> showSavingsMovement(false, account, checkingAccounts));
                 attachProductActionButton(binding.savingsContent, "savings_close_btn",
                         "Tất toán sổ tiết kiệm", "ACTIVE".equalsIgnoreCase(account.status) && checkingIdForAction != null,
                         () -> confirmCloseSavings(account.id, checkingIdForAction));
@@ -256,6 +284,67 @@ public class AccountDetailFragment extends Fragment {
             parent.addView(btn, lp);
         }
         btn.setOnClickListener(v -> onClick.run());
+    }
+
+    private void showSavingsMovement(boolean deposit, ReadModels.AccountSummary savings,
+                                     List<ReadModels.AccountSummary> checkingAccounts) {
+        Context context = requireContext();
+        LinearLayout fields = new LinearLayout(context);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        Spinner checkingPicker = new Spinner(context);
+        checkingPicker.setContentDescription(deposit ? "Tài khoản thanh toán nguồn" : "Tài khoản thanh toán nhận");
+        String[] labels = new String[checkingAccounts.size()];
+        for (int index = 0; index < labels.length; index++) {
+            labels[index] = savingsMovementAccountLabel(checkingAccounts.get(index));
+        }
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(context, R.layout.item_nimbus_spinner, labels);
+        adapter.setDropDownViewResource(R.layout.item_nimbus_dropdown);
+        checkingPicker.setAdapter(adapter);
+        fields.addView(checkingPicker);
+
+        TextInputLayout amountLayout = new TextInputLayout(context);
+        amountLayout.setHint("Số tiền (VND)");
+        TextInputEditText amountInput = new TextInputEditText(amountLayout.getContext());
+        amountInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        amountLayout.addView(amountInput, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        fields.addView(amountLayout);
+        var dialog = new ThemedDialogBuilder(context)
+                .setTitle(deposit ? "Nạp tiền tiết kiệm" : "Rút tiền tiết kiệm")
+                .setMessage(deposit ? "Chuyển từ tài khoản thanh toán vào sổ tiết kiệm."
+                        : "Chuyển tiền gốc từ sổ tiết kiệm về tài khoản thanh toán.")
+                .setView(fields)
+                .setPositiveButton("Tiếp tục", null)
+                .setNegativeButton("Hủy", null)
+                .show();
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            if (binding == null) {
+                dialog.dismiss();
+                return;
+            }
+            String input = String.valueOf(amountInput.getText()).trim();
+            if (!Phase2Presentation.validRequestAmount(input)) {
+                amountLayout.setError("Nhập số tiền VND nguyên lớn hơn 0.");
+                return;
+            }
+            long amount = Long.parseLong(input);
+            ReadModels.AccountSummary checking = checkingAccounts.get(checkingPicker.getSelectedItemPosition());
+            ReadModels.AccountSummary source = deposit ? checking : savings;
+            ReadModels.AccountSummary destination = deposit ? savings : checking;
+            long available = source.availableMinor != null ? source.availableMinor : source.balanceMinor;
+            if (amount > available) {
+                amountLayout.setError("Số tiền vượt quá số dư khả dụng.");
+                return;
+            }
+            TransactionFlowRequest request = TransactionFlowRequest.savingsTransfer(deposit, source.id,
+                    savingsMovementAccountLabel(source), destination.id, savingsMovementAccountLabel(destination), amount);
+            dialog.dismiss();
+            Navigation.findNavController(binding.getRoot()).navigate(R.id.transactionFlow, request.toBundle());
+        });
+    }
+
+    private static String savingsMovementAccountLabel(ReadModels.AccountSummary account) {
+        return Phase2Presentation.accountTitle(account.type) + " · " + account.displayAccountNumber();
     }
 
     private void confirmCloseSavings(String savingsId, String destinationCheckingId) {

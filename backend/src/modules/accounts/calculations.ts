@@ -153,3 +153,12 @@ export function mortgageSchedule(
   }
   return result;
 }
+export function savingsElapsedDays(openedAt: number, endAt: number) {
+  return Math.max(0, Math.floor((endAt - openedAt) / 86_400_000));
+}
+
+export function savingsMaturityInterest(principalMinor: number, principalDayAdjustment: number,
+  termDays: number, termMonths: number, annualRateBasisPoints: number) {
+  const averagePrincipal = principalMinor - (termDays > 0 ? principalDayAdjustment / termDays : 0);
+  return Math.round(Math.max(0, averagePrincipal) * (annualRateBasisPoints / 10000) * (termMonths / 12));
+}

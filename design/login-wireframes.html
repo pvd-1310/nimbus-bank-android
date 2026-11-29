@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Đăng nhập · Nimbus Bank</title>
+  <style>
+    :root {
+      font: 16px/1.5 "Segoe UI", Roboto, system-ui, sans-serif;
+      color: #f3f2f8;
+      background: #15141a;
+      color-scheme: dark;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body, h1, h2, h3, p { margin: 0; }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--focus, #c5baff); outline-offset: 3px; }
+    ::selection { background: #d4c8ff; color: #20133e; }
+    svg { width: 22px; height: 22px; flex: none; }
+    .symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
+    .page { width: min(1320px, 100%); margin: auto; padding: 0 clamp(16px, 4vw, 48px) 30px; }
+    .masthead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 62px; border-bottom: 1px solid #423e4b; }
+    .brand { display: flex; align-items: center; gap: 8px; font-size: .93rem; font-weight: 700; letter-spacing: -.01em; }
+    .masthead span { font-size: .82rem; color: #c2bcca; }
+    .intro { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 14px 24px; padding: 23px 0 18px; }
+    h1 { font-size: clamp(2.15rem, 5vw, 3.8rem); line-height: 1.05; letter-spacing: -.04em; font-weight: 670; }
+    .intro p { margin-top: 7px; color: #c2bcca; max-width: 49ch; font-size: .89rem; }
+    .scenarios { border: 0; margin: 0; padding: 0; min-width: 0; }
+    .scenarios legend { color: #c2bcca; font-size: .79rem; padding: 0 0 6px; }
+    .options { display: flex; flex-wrap: wrap; gap: 6px; }
+    .options label { display: flex; position: relative; }
+    .options input { position: absolute; opacity: 0; }
+    .options span { min-height: 44px; display: flex; align-items: center; padding: 0 10px; border: 1px solid #5c556a; border-radius: 6px; font-size: .83rem; font-weight: 600; cursor: pointer; }
+    .options input:checked + span { background: #e5dcff; color: #281a46; border-color: #e5dcff; }
+    .options input:focus-visible + span { outline: 2px solid #e5dcff; outline-offset: 3px; }
+    .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(14px, 2vw, 26px); }
+    .concept { min-width: 0; scroll-margin-top: 14px; }
+    .caption { display: flex; flex-direction: column; justify-content: center; min-height: 75px; border-top: 1px solid #423e4b; padding: 9px 0; }
+    .caption h2 { font-size: 1.19rem; font-weight: 680; }
+    .caption p, .note { color: #c2bcca; font-size: .82rem; }
+    .jump { display: none; }
+    .phone {
+      --paper: #fff; --ink: #161b31; --muted: #545c73; --line: #939ab1; --field: #fff;
+      --accent: #3c37a4; --on-accent: #fff; --focus: #4c48b9; --radius: 10px;
+      --error: #9d2234; --error-bg: #fff0f0; --bar: #18182e; --on-bar: #fff;
+      color-scheme: light; position: relative; isolation: isolate; display: grid;
+      grid-template-rows: auto auto 1fr auto auto; min-height: 740px;
+      border-radius: 23px; overflow: hidden; color: var(--ink); background: var(--paper);
+      box-shadow: 0 14px 35px #0005;
+    }
+    .system { height: 33px; padding: 8px 22px 0; display: flex; justify-content: space-between; align-items: start; font-size: .72rem; font-weight: 650; color: var(--on-bar); background: var(--bar); }
+    .system svg { width: 39px; height: 13px; }
+    .hero { position: relative; isolation: isolate; padding: 18px 22px; }
+    .hero .brand { margin-bottom: 12px; }
+    .hero .brand svg { width: 22px; height: 22px; }
+    .headline { font-size: 2.35rem; line-height: 1; letter-spacing: -.04em; font-weight: 690; }
+    .subtitle { margin-top: 8px; font-size: .82rem; color: var(--muted); }
+    .art { position: absolute; z-index: -1; pointer-events: none; display: block; }
+    .screen-body { padding: 15px 22px 10px; }
+    form { display: flex; flex-direction: column; gap: 10px; }
+    .credentials { display: grid; gap: 10px; }
+    .field { display: grid; gap: 4px; min-width: 0; }
+    .field label { font-size: .8rem; font-weight: 650; }
+    .input-box { position: relative; min-width: 0; }
+    .field input {
+      color: var(--ink); background: var(--field); border: 1px solid var(--line);
+      border-radius: var(--radius); width: 100%; min-width: 0; min-height: 48px;
+      padding: 8px 11px; caret-color: var(--accent); font-size: 1rem;
+    }
+    .field input::placeholder { color: var(--muted); opacity: 1; }
+    .field input[aria-invalid="true"] { border-color: var(--error); }
+    .password { padding-right: 49px !important; }
+    .reveal { position: absolute; inset: 0 0 0 auto; color: var(--muted); background: transparent; border: none; border-radius: var(--radius); width: 48px; display: grid; place-items: center; }
+    .reveal svg, .face svg, .primary svg { width: 18px; height: 18px; }
+    .link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; border: none; background: transparent; min-height: 48px; padding: 0 3px; font-size: .83rem; font-weight: 650; }
+    .reset { align-self: end; margin: -5px 0; }
+    .primary, .face { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; width: 100%; border: 1px solid transparent; border-radius: var(--radius); padding: 8px 10px; font-size: .87rem; font-weight: 700; text-align: center; }
+    .primary { background: var(--accent); color: var(--on-accent); }
+    .primary:hover:not(:disabled) { filter: brightness(.88); }
+    .face { background: transparent; border-color: var(--line); color: var(--accent); }
+    .face:hover:not(:disabled), .reveal:hover { background: color-mix(in srgb, var(--accent) 13%, var(--paper)); }
+    .phone button:disabled { opacity: .65; cursor: progress; }
+    .feedback { color: var(--error); background: var(--error-bg); padding: 8px 10px; border-radius: 7px; font-size: .81rem; }
+    .feedback[data-tone="info"] { background: var(--field); color: var(--ink); outline: 1px solid var(--line); }
+    .signup { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 5px; color: var(--muted); font-size: .82rem; padding: 0 15px; }
+    .home-indicator { width: 60px; height: 4px; border-radius: 4px; background: currentColor; opacity: .47; margin: 6px auto 11px; }
+    .orbit { --bar: #18182e; --paper: #f8f7ff; --field: #fff; --accent: #3633aa; --radius: 12px; }
+    .orbit .hero { background: var(--bar); color: #f4efff; min-height: 230px; display: flex; flex-direction: column; justify-content: end; padding-bottom: 37px; overflow: hidden; }
+    .orbit .brand { position: absolute; top: 13px; left: 22px; }
+    .orbit .headline { max-width: 5.5ch; font-size: clamp(2.55rem, 3.35vw, 3.9rem); }
+    .orbit .subtitle { color: #dfd9f7; }
+    .orbit .art { width: 220px; height: 220px; right: -7px; top: 0; }
+    .orbit .screen-body { position: relative; border-radius: 25px 25px 0 0; background: var(--paper); margin-top: -22px; padding-top: 20px; }
+    .orbit .face { border-color: transparent; background: #ebe8ff; }
+    .silk { --bar: #fff1e8; --on-bar: #392522; --paper: #fff1e8; --field: #fff7f1; --ink: #392522; --muted: #74564d; --line: #927466; --accent: #843626; --focus: #843626; --radius: 4px; }
+    .silk .hero { padding-top: 0; padding-bottom: 1px; min-height: 207px; display: flex; flex-direction: column; justify-content: end; }
+    .silk .brand { position: absolute; top: 16px; right: 22px; }
+    .silk .art { width: 100%; height: 175px; left: 0; top: -7px; }
+    .silk .headline { width: 7ch; font: 400 clamp(2.95rem, 4.4vw, 4.65rem)/.92 Georgia, serif; letter-spacing: -.04em; }
+    .silk .screen-body { padding-top: 23px; }
+    .silk .credentials { gap: 0; background: var(--field); border-block: 1px solid var(--line); }
+    .silk .field { grid-template-columns: minmax(66px, 27%) minmax(0, 1fr); align-items: center; gap: 0; }
+    .silk .field + .field { border-top: 1px solid #d9b8a9; }
+    .silk .field label { padding-left: 6px; }
+    .silk .field input { border: 0; padding-left: 4px; border-radius: 0; background: transparent; font-size: .88rem; }
+    .silk .field input[aria-invalid="true"] { background: var(--error-bg); }
+    .silk .actions { display: grid; grid-template-columns: 1fr 57px; gap: 8px; }
+    .silk .primary { justify-content: space-between; padding-inline: 15px; }
+    .silk .face { background: #f5d7c9; border-color: transparent; }
+    .silk .face-text { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .silk .face-key { text-align: right; color: var(--muted); font-size: .76rem; margin-top: 2px; }
+    .silk .signup { border-top: 1px solid #d9b8a9; margin-inline: 22px; padding: 0; justify-content: start; }
+    .signal { --bar: #dfff70; --on-bar: #18231b; --paper: #f0f4e8; --ink: #18231b; --field: #f8fbf1; --muted: #485749; --line: #879783; --accent: #244738; --focus: #35664c; --radius: 7px; }
+    .signal .hero { background: var(--bar); min-height: 150px; padding-top: 13px; padding-bottom: 22px; overflow: hidden; }
+    .signal .headline { max-width: 7ch; line-height: .97; font-size: clamp(2.35rem, 3.8vw, 3.8rem); }
+    .signal .subtitle { color: #35442a; }
+    .signal .art { width: 152px; height: 152px; right: -15px; top: 1px; }
+    .signal .screen-body { padding-top: 12px; }
+    .signal .face { justify-content: flex-start; background: #203326; color: #efffbb; padding: 9px 12px; border: none; min-height: 62px; }
+    .signal .face:hover:not(:disabled) { background: #344d3b; }
+    .signal .face svg { width: 27px; height: 27px; margin-right: 3px; }
+    .signal .separator { display: flow-root; position: relative; margin: 0; font-size: .76rem; color: var(--muted); }
+    .signal .separator::after { content: ""; display: inline-block; height: 1px; background: #aebba9; vertical-align: middle; width: 26%; margin-left: 9px; }
+    .signal .credentials { gap: 8px; }
+    .signal .primary { background: #244738; }
+    .note { margin-top: 14px; }
+    .actions { display: grid; gap: 8px; }
+    .collection + .collection { margin-top: 30px; }
+    .collection-title { font-size: 1.24rem; letter-spacing: -.02em; margin: 0 0 8px; }
+    .layout-gallery .caption { min-height: 86px; }
+    .layout-only {
+      --bar: #f4f5f7; --on-bar: #222733; --paper: #f4f5f7; --ink: #202632;
+      --muted: #535d6f; --field: #fff; --line: #858e9d; --accent: #293548;
+      --focus: #30486a; --radius: 8px; min-height: 660px;
+      grid-template-rows: auto minmax(165px, auto) 1fr auto auto;
+    }
+    .layout-only .hero { padding-bottom: 13px; }
+    .layout-only .brand { margin-bottom: 22px; }
+    .layout-only .headline { font-size: clamp(1.8rem, 3vw, 2.65rem); }
+    .layout-only .signup { border-top: 1px solid #d5dae2; }
+    .layout-only .screen-body { padding-top: 9px; }
+    .chooser-actions { display: grid; gap: 9px; }
+    .method-option {
+      display: grid; grid-template-columns: 25px 1fr auto; align-items: center;
+      gap: 9px; min-height: 68px; text-align: left; background: var(--field);
+      color: var(--ink); border: 1px solid var(--line); border-radius: 10px;
+      padding: 9px 12px; font-size: .87rem; font-weight: 660;
+    }
+    .method-option:hover:not(:disabled) { background: #e9edf4; }
+    .method-option small { display: block; color: var(--muted); font-size: .76rem; font-weight: 450; margin-top: 2px; }
+    .method-option .direction-icon { width: 18px; }
+    .chooser .face { text-align: left; justify-content: flex-start; }
+    .chooser .face svg { width: 22px; height: 22px; }
+    .chooser .face .direction-icon { width: 18px; margin-left: auto; }
+    .chooser .back, .steps .back { justify-self: start; align-self: start; }
+    .steps .hero { align-self: end; }
+    .steps .hero .brand { margin-bottom: 31px; }
+    .steps .screen-body { padding-top: 14px; }
+    .steps .step-meter { display: flex; flex-direction: column; gap: 6px; font-size: .77rem; color: var(--muted); }
+    .step-track { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .step-track span { background: #c9d0da; height: 3px; border-radius: 2px; }
+    .step-track span:first-child, .steps[data-step="password"] .step-track span:last-child { background: var(--accent); }
+    .steps .email-summary { color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
+    .steps .actions { gap: 16px; }
+    .steps .face { background: #e8edf3; border-color: transparent; }
+    .steps .face:hover:not(:disabled) { background: #dde5ef; }
+    .dock .hero { align-self: start; }
+    .dock .screen-body { align-self: end; background: #fff; border-top: 1px solid #acb5c2; border-radius: 20px 20px 0 0; padding-top: 20px; }
+    .dock .actions { grid-template-columns: 2fr 1fr; }
+    .dock .face { line-height: 1.2; }
+    .dock .signup { background: #fff; }
+    @media (max-width: 1000px) and (min-width: 761px) {
+      .hero, .screen-body { padding-inline: 15px; }
+      .signal .art { opacity: .45; }
+      .caption { min-height: 94px; }
+      .layout-gallery .caption { min-height: 108px; }
+    }
+    @media (max-width: 760px) {
+      .gallery { grid-template-columns: minmax(0, 420px); justify-content: center; gap: 16px; }
+      .caption { min-height: auto; padding: 13px 0 9px; }
+      .layout-gallery .caption { min-height: auto; }
+      .jump { display: flex; gap: 8px 12px; flex-wrap: wrap; padding: 0 0 10px; }
+      .jump a { color: #e5dcff; font-size: .83rem; padding: 8px 3px; text-underline-offset: 3px; }
+      .phone { min-height: 675px; }
+      .orbit .art { right: -8px; }
+      .silk .headline { font-size: 3.5rem; }
+      .signal .headline { font-size: 2.9rem; }
+    }
+    @media (max-width: 354px) {
+      .hero, .screen-body { padding-inline: 15px; }
+      .signal .art { right: -47px; }
+      .orbit .art { right: -43px; }
+      .silk .headline { font-size: 3rem; }
+    }
+  </style>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="shield" viewBox="0 0 24 24"><path fill="currentColor" d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5Zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11Z"/></symbol>
+    <symbol id="face" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3m0 8v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3m5-2c2 2 6 2 8 0M8 9v1m8-1v1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10 6.2c.6-.1 1.3-.2 2-.2 6.5 0 10 6 10 6-.7 1.2-1.7 2.3-2.9 3.3M6.1 8C3.4 9.7 2 12 2 12s3.5 6 10 6c1.5 0 2.8-.3 4-.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="signals" viewBox="0 0 39 13"><path d="M1 11V9m3 2V7m3 4V5m3 6V3m4 3a7 7 0 0 1 10 0m-8 2a4 4 0 0 1 6 0m-4 2a1.4 1.4 0 0 1 2 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><rect x="27" y="4" width="10" height="7" rx="1.5" fill="none" stroke="currentColor"/><path d="M29 6h6v3h-6zm9 0h1v3h-1z" fill="currentColor"/></symbol>
+  </svg>
+  <main class="page">
+    <header class="masthead">
+      <div class="brand"><svg aria-hidden="true"><use href="#shield"/></svg> Nimbus Bank</div>
+      <span>Wireframe Android</span>
+    </header>
+    <section class="intro" aria-labelledby="page-title">
+      <div>
+        <h1 id="page-title">Đăng nhập Nimbus</h1>
+        <p>So sánh sáu mẫu đăng nhập Nimbus Bank. Ba mẫu đầu dùng cùng bảng màu để bạn tập trung vào bố cục.</p>
+      </div>
+      <fieldset class="scenarios">
+        <legend>Trạng thái xem trước</legend>
+        <div class="options">
+          <label><input type="radio" name="scenario" value="default" checked><span>Mặc định</span></label>
+          <label><input type="radio" name="scenario" value="loading"><span>Đang xử lý</span></label>
+          <label><input type="radio" name="scenario" value="error"><span>Lỗi đăng nhập</span></label>
+        </div>
+      </fieldset>
+    </section>
+    <nav class="jump" aria-label="Mẫu đăng nhập">
+      <a href="#chooser">Hai lối vào</a><a href="#steps">Từng bước</a><a href="#dock">Vùng ngón cái</a><a href="#art-styles">Ba mẫu trước</a>
+    </nav>
+    <section class="collection" aria-labelledby="layout-studies">
+      <h2 class="collection-title" id="layout-studies">Thử nghiệm bố cục</h2>
+      <div class="gallery layout-gallery">
+        <article id="chooser" class="concept" data-style="chooser"><header class="caption"><h2>Hai lối vào</h2><p>Chọn email hoặc khuôn mặt trước khi hiện ô nhập.</p></header></article>
+        <article id="steps" class="concept" data-style="steps"><header class="caption"><h2>Từng bước</h2><p>Nhập email trước, nhập mật khẩu ở bước tiếp theo.</p></header></article>
+        <article id="dock" class="concept" data-style="dock"><header class="caption"><h2>Vùng ngón cái</h2><p>Gom ô nhập và hai nút đăng nhập vào phần dưới màn hình.</p></header></article>
+      </div>
+    </section>
+    <section class="collection" id="art-styles" aria-labelledby="art-styles-title">
+    <h2 class="collection-title" id="art-styles-title">Ba mẫu trước</h2>
+    <div class="gallery">
+      <article id="orbit" class="concept" data-style="orbit"><header class="caption"><h2>Quỹ đạo</h2><p>Khiên Nimbus trong quỹ đạo xanh tím, biểu mẫu sáng phủ lên nền tối.</p></header></article>
+      <article id="silk" class="concept" data-style="silk"><header class="caption"><h2>Phiến lụa</h2><p>Dải màu san hô, tiêu đề serif lớn, ô nhập theo hàng ngang.</p></header></article>
+      <article id="signal" class="concept" data-style="signal"><header class="caption"><h2>Tín hiệu</h2><p>Xanh chanh và mực lục, ưu tiên đăng nhập bằng khuôn mặt.</p></header></article>
+    </div>
+    </section>
+    <p class="note">Các thao tác được mô phỏng trong trình duyệt. Hãy dùng dữ liệu mẫu khi thử biểu mẫu.</p>
+  </main>
+  <template id="phone">
+    <section class="phone">
+      <div class="system" aria-hidden="true"><span>9:41</span><svg><use href="#signals"/></svg></div>
+      <header class="hero">
+        <div class="brand"><svg aria-hidden="true"><use href="#shield"/></svg> Nimbus Bank</div>
+        <h3 class="headline">Đăng nhập</h3>
+        <p class="subtitle">Đăng nhập vào tài khoản của bạn.</p>
+      </header>
+      <div class="screen-body">
+        <form novalidate autocomplete="off">
+          <div class="credentials">
+          <div class="field">
+            <label data-for="email">Email</label>
+            <input class="email" type="email" inputmode="email" placeholder="ban@example.com" spellcheck="false" required>
+          </div>
+          <div class="field">
+            <label data-for="password">Mật khẩu</label>
+            <div class="input-box">
+              <input class="password" type="password" placeholder="Nhập mật khẩu" required>
+              <button class="reveal" type="button" aria-label="Hiện mật khẩu" aria-pressed="false"><svg aria-hidden="true"><use href="#eye"/></svg></button>
+            </div>
+          </div>
+          </div>
+          <button class="link reset" type="button">Quên mật khẩu?</button>
+          <div class="feedback" role="status" aria-live="polite" hidden></div>
+          <div class="actions">
+            <button class="primary" type="submit"><span>Đăng nhập</span></button>
+            <button class="face" type="button"><svg aria-hidden="true"><use href="#face"/></svg><span class="face-text">Đăng nhập bằng khuôn mặt</span></button>
+          </div>
+        </form>
+      </div>
+      <footer class="signup">Chưa có tài khoản? <button class="link register" type="button">Đăng ký ngay</button></footer>
+      <div class="home-indicator" aria-hidden="true"></div>
+    </section>
+  </template>
+  <script>
+    const template = document.querySelector('#phone');
+    const setScenario = [];
+    const directionIcon = '<svg class="direction-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const artwork = {
+      orbit: `<svg class="art" viewBox="0 0 220 220" aria-hidden="true">
+        <defs><linearGradient id="orbit-color" x2="100%" y2="100%">
+          <stop stop-color="#dcd3ff"/><stop offset=".52" stop-color="#a299ff"/><stop offset="1" stop-color="#6255df"/>
+        </linearGradient></defs>
+        <g transform="rotate(-32 126 107)" fill="none">
+          <ellipse cx="126" cy="107" rx="108" ry="56" stroke="#655d9b"/>
+          <ellipse cx="126" cy="107" rx="105" ry="40" stroke="#8175c9"/>
+          <ellipse cx="126" cy="107" rx="103" ry="23" stroke="#afa1f2"/>
+          <ellipse cx="126" cy="107" rx="101" ry="7" stroke="#d5c7ff"/>
+        </g>
+        <path d="m140 42 48 20v41c0 33-24 62-48 74-24-12-48-41-48-74V62Z" fill="#282246" stroke="#201c35" stroke-width="7" transform="translate(3 6)"/>
+        <path d="m140 42 48 20v41c0 33-24 62-48 74-24-12-48-41-48-74V62Z" fill="url(#orbit-color)" stroke="#d6ceff" stroke-width="2"/>
+        <path d="m140 56 34 14v32c0 25-16 47-34 59-18-12-34-34-34-59V70Z" fill="#2e2657"/>
+        <path d="m140 56 34 14v32c0 25-16 47-34 59v-59h-34V70Z" fill="#5951a2"/>
+        <circle cx="47" cy="142" r="4" fill="#ede2ff"/><circle cx="201" cy="42" r="3" fill="#ab9bf7"/>
+        <circle cx="68" cy="51" r="2" fill="#d5c7ff"/><circle cx="198" cy="169" r="2" fill="#978bd1"/>
+      </svg>`,
+      silk: `<svg class="art" viewBox="0 0 400 175" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <path d="M-30 57C69 110 111 7 208 43c78 29 91 75 227 12v61C319 170 252 100 204 88 117 64 93 162-30 104Z" fill="#f3bca6"/>
+        <path d="M-25 81C77 147 125 36 207 61c82 25 102 89 225 30v31c-104 47-143 3-225-24C116 68 87 179-25 113Z" fill="#e87256"/>
+        <path d="M-25 101C86 172 127 51 209 80c78 27 112 73 226 24" fill="none" stroke="#973c31" stroke-width="2"/>
+        <path d="M-25 65C71 117 117 21 209 51c78 26 97 72 224 12" fill="none" stroke="#ffe2cc" stroke-width="2"/>
+        <path d="M-15 124C83 187 123 86 189 104c86 24 127 84 244 35" fill="none" stroke="#dc846d" stroke-width="1.2"/>
+      </svg>`,
+      signal: `<svg class="art" viewBox="0 0 160 160" aria-hidden="true">
+        <g fill="none" stroke="#375238" stroke-width="1.1">
+          <path d="M22 46V24h22m70 0h22v22m0 70v22h-22m-70 0H22v-22"/>
+          <path d="M43 75c0-24 16-41 36-41s36 17 36 41c0 30-14 48-36 53-22-5-36-23-36-53Z"/>
+          <path d="M49 63l12-10 18-5 18 5 12 10-11 11 6 24-13 17H67L54 98l7-24-12-11Zm12 11 18 6 19-6m-19-5-6 21h12m-18 8 12 4 12-4M67 115l12 13 12-13"/>
+          <path d="M23 79h114" stroke-dasharray="3 5" opacity=".65"/>
+          <path d="M79 13v11m0 113v11M10 81h12m114 0h12" opacity=".55"/>
+        </g>
+        <circle cx="79" cy="81" r="59" stroke="#507348" stroke-dasharray="2 4" fill="none" opacity=".62"/>
+      </svg>`
+    };
+
+    for (const concept of document.querySelectorAll('.concept')) {
+      const style = concept.dataset.style;
+      const phone = template.content.firstElementChild.cloneNode(true);
+      phone.classList.add(style);
+      if (artwork[style]) phone.querySelector('.hero').insertAdjacentHTML('afterbegin', artwork[style]);
+      else phone.classList.add('layout-only');
+      if (style === 'silk') {
+        phone.querySelector('h3').textContent = 'Chào bạn.';
+        phone.querySelector('.primary').insertAdjacentHTML('beforeend', '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h15m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+        phone.querySelector('.actions').insertAdjacentHTML('afterend', '<p class="face-key" aria-hidden="true">Nhận diện khuôn mặt</p>');
+      }
+      if (style === 'signal') {
+        phone.querySelector('.credentials').before(phone.querySelector('.face'));
+        phone.querySelector('.credentials').insertAdjacentHTML('beforebegin', '<p class="separator">Hoặc dùng email</p>');
+      }
+      phone.querySelector('h3').id = style + '-title';
+      phone.setAttribute('aria-labelledby', style + '-title');
+      const form = phone.querySelector('form');
+      const email = form.querySelector('.email');
+      const password = form.querySelector('.password');
+      const reveal = form.querySelector('.reveal');
+      const primary = form.querySelector('.primary');
+      const face = form.querySelector('.face');
+      const feedback = form.querySelector('.feedback');
+      const hero = phone.querySelector('.hero');
+      const heading = hero.querySelector('h3');
+      const subtitle = hero.querySelector('.subtitle');
+      const credentials = form.querySelector('.credentials');
+      const actions = form.querySelector('.actions');
+      const reset = form.querySelector('.reset');
+      const primaryLabel = primary.querySelector('span');
+      let showMethod = null;
+      let showStep = null;
+
+      if (style === 'chooser') {
+        credentials.insertAdjacentHTML('beforebegin', `
+          <button class="link back" type="button">Đổi cách đăng nhập</button>
+          <div class="chooser-actions">
+            <button class="method-option choose-email" type="button">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m4 7 8 6 8-6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+              <span>Email<small>Dùng email và mật khẩu</small></span>${directionIcon}
+            </button>
+          </div>`);
+        const choices = form.querySelector('.chooser-actions');
+        const chooseEmail = form.querySelector('.choose-email');
+        const back = form.querySelector('.back');
+        choices.append(face);
+        face.className = 'face method-option';
+        face.querySelector('span').innerHTML = 'Khuôn mặt<small>Dùng khuôn mặt đã đăng ký</small>';
+        face.insertAdjacentHTML('beforeend', directionIcon);
+        showMethod = (method, moveFocus = false) => {
+          const editing = method === 'email';
+          heading.textContent = editing ? 'Đăng nhập bằng email' : 'Bạn muốn đăng nhập thế nào?';
+          subtitle.hidden = !editing;
+          choices.hidden = editing;
+          for (const item of [credentials, reset, actions, back]) item.hidden = !editing;
+          if (moveFocus) (editing ? email : chooseEmail).focus();
+        };
+        chooseEmail.addEventListener('click', () => {
+          announce();
+          showMethod('email', true);
+        });
+        back.addEventListener('click', () => {
+          clearValidation();
+          announce();
+          showMethod('choose', true);
+        });
+      }
+
+      if (style === 'steps') {
+        credentials.insertAdjacentHTML('beforebegin', `
+          <div class="step-meter">
+            <span role="status" class="step-number"></span>
+            <div class="step-track" aria-hidden="true"><span></span><span></span></div>
+          </div>
+          <p class="email-summary" hidden></p>
+          <button class="link back" type="button" hidden>Đổi email</button>`);
+        const summary = form.querySelector('.email-summary');
+        const back = form.querySelector('.back');
+        const number = form.querySelector('.step-number');
+        const emailField = email.closest('.field');
+        const passwordField = password.closest('.field');
+        showStep = (step, moveFocus = false) => {
+          const enteringPassword = step === 'password';
+          phone.dataset.step = step;
+          heading.textContent = enteringPassword ? 'Nhập mật khẩu' : 'Nhập email';
+          subtitle.textContent = enteringPassword ? 'Tiếp tục đăng nhập vào tài khoản của bạn.' : 'Dùng email bạn đã đăng ký với Nimbus.';
+          number.textContent = enteringPassword ? 'Bước 2 / 2' : 'Bước 1 / 2';
+          emailField.hidden = enteringPassword;
+          passwordField.hidden = !enteringPassword;
+          reset.hidden = !enteringPassword;
+          back.hidden = !enteringPassword;
+          face.hidden = enteringPassword;
+          summary.hidden = !enteringPassword || !email.value;
+          summary.textContent = email.value;
+          primaryLabel.textContent = enteringPassword ? 'Đăng nhập' : 'Tiếp tục';
+          if (moveFocus) (enteringPassword ? password : email).focus();
+        };
+        back.addEventListener('click', () => {
+          clearValidation();
+          announce();
+          showStep('email', true);
+        });
+      }
+
+      if (style === 'dock') {
+        subtitle.textContent = 'Đăng nhập vào tài khoản của bạn.';
+        face.querySelector('span').textContent = 'Khuôn mặt';
+      }
+      feedback.id = style + '-feedback';
+      for (const input of [email, password]) {
+        input.id = style + '-' + input.className;
+        form.querySelector('[data-for="' + input.className + '"]').htmlFor = input.id;
+      }
+      concept.append(phone);
+
+      function announce(message = '', tone = 'info') {
+        feedback.dataset.tone = tone;
+        feedback.hidden = !message;
+        feedback.textContent = message;
+      }
+
+      function clearValidation() {
+        for (const input of [email, password]) {
+          input.removeAttribute('aria-invalid');
+          input.removeAttribute('aria-describedby');
+        }
+      }
+
+      setScenario.push(state => {
+        clearValidation();
+        const defaultState = state === 'default';
+        if (showMethod) showMethod(defaultState ? 'choose' : 'email');
+        if (showStep) showStep(defaultState ? 'email' : 'password');
+        const loading = state === 'loading';
+        for (const control of phone.querySelectorAll('input, button')) control.disabled = loading;
+        primaryLabel.textContent = loading ? 'Đang đăng nhập…' : showStep && defaultState ? 'Tiếp tục' : 'Đăng nhập';
+        if (state === 'error') announce('Email hoặc mật khẩu không chính xác. Vui lòng thử lại.', 'error');
+        else if (loading) announce('Đang xác thực tài khoản.');
+        else announce();
+      });
+
+      reveal.addEventListener('click', () => {
+        const shown = password.type === 'password';
+        password.type = shown ? 'text' : 'password';
+        reveal.setAttribute('aria-label', shown ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
+        reveal.setAttribute('aria-pressed', String(shown));
+        reveal.querySelector('use').setAttribute('href', shown ? '#eye-off' : '#eye');
+      });
+
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        clearValidation();
+        const firstStep = showStep && phone.dataset.step === 'email';
+        const invalid = !email.validity.valid ? email : !firstStep && !password.value ? password : null;
+        if (invalid) {
+          if (invalid === email && showStep && !firstStep) showStep('email');
+          announce(invalid === email ? 'Vui lòng nhập email hợp lệ.' : 'Vui lòng nhập mật khẩu.', 'error');
+          invalid.setAttribute('aria-invalid', 'true');
+          invalid.setAttribute('aria-describedby', feedback.id);
+          invalid.focus();
+          return;
+        }
+        if (firstStep) {
+          announce();
+          showStep('password', true);
+          return;
+        }
+        announce('Biểu mẫu hợp lệ. Đây là bản xem trước.');
+      });
+
+      for (const [selector, message] of [
+        ['.reset', 'Bước tiếp theo: mở màn hình đặt lại mật khẩu.'],
+        ['.face', 'Bước tiếp theo: mở camera để đăng nhập bằng khuôn mặt.'],
+        ['.register', 'Bước tiếp theo: mở biểu mẫu đăng ký tài khoản.']
+      ]) {
+        phone.querySelector(selector).addEventListener('click', () => {
+          clearValidation();
+          announce(message);
+        });
+      }
+    }
+
+    for (const input of document.querySelectorAll('[name="scenario"]')) {
+      input.addEventListener('change', () => setScenario.forEach(update => update(input.value)));
+    }
+    const initialState = document.querySelector('[name="scenario"]:checked').value;
+    setScenario.forEach(update => update(initialState));
+  </script>
+</body>
+</html>

@@ -152,8 +152,11 @@ public final class TransactionExecutionFragment extends Fragment {
         if (request == null) {
             request = TransactionFlowRequest.fromBundle(getArguments());
         }
-        if (savedInstanceState == null && isBillOrOrderPayment() && request.sourceAccountId != null) {
+        if (savedInstanceState == null && supportsPaymentSourceSelection() && request.sourceAccountId != null) {
             selectedPaymentMethod = "NIMBUS_ACCOUNT";
+        } else if (savedInstanceState == null && isTransfer()) {
+            selectedPaymentMethod = request.sourceAccountId != null ? "NIMBUS_ACCOUNT" : "STRIPE_CARD";
+            selectedPaymentAccountId = request.sourceAccountId;
         }
         if (resolvedBillId == null && request != null) {
             resolvedBillId = request.billId;
@@ -243,6 +246,7 @@ public final class TransactionExecutionFragment extends Fragment {
         binding.btnReceiptRetry.setOnClickListener(v -> resumePendingTransaction());
         binding.successCloseButton.setOnClickListener(v -> navigateHome());
         binding.btnSuccessHome.setOnClickListener(v -> navigateHome());
+        if (isSavingsMovement()) binding.btnSuccessHome.setText("Về tài khoản tiết kiệm");
 
         app.getAppContainer().getAuthRepository().observeAuthState().observe(getViewLifecycleOwner(), auth -> {
             if (auth != null && auth.getUser() != null) {
@@ -263,7 +267,7 @@ public final class TransactionExecutionFragment extends Fragment {
             renderSuccessStep();
         } else {
             renderConfirmationStep();
-            if (isBillOrOrderPayment() && paymentAccounts == null) loadPaymentAccounts();
+            if (supportsPaymentSourceSelection() && paymentAccounts == null) loadPaymentAccounts();
             if (commitPending && intentId != null) {
                 showPendingCard("Giao dịch đang chờ hoàn tất thanh toán hoặc đối soát.");
                 inspectIntent(false);
@@ -278,9 +282,9 @@ public final class TransactionExecutionFragment extends Fragment {
 
         refreshConfirmationDetails();
 
-        boolean billPayment = isBillOrOrderPayment();
-        binding.paymentSource.getRoot().setVisibility(billPayment ? View.VISIBLE : View.GONE);
-        if (billPayment) renderPaymentSource();
+        boolean showPaymentSource = supportsPaymentSourceSelection();
+        binding.paymentSource.getRoot().setVisibility(showPaymentSource ? View.VISIBLE : View.GONE);
+        if (showPaymentSource) renderPaymentSource();
 
         boolean showFace = faceRequired && !faceVerified && !commitPending && !completed;
         binding.faceStepUpCard.setVisibility(showFace ? View.VISIBLE : View.GONE);
@@ -308,10 +312,12 @@ public final class TransactionExecutionFragment extends Fragment {
         }
 
         List<TransactionPresentation.DetailRow> displayRows = model.rows;
-        if (isBillOrOrderPayment()) {
+        if (supportsPaymentSourceSelection()) {
             displayRows = new ArrayList<>();
             for (TransactionPresentation.DetailRow row : model.rows) {
-                if (!"Nguồn thanh toán".equals(row.label) && !"Phương thức".equals(row.label)) {
+                if (!"Nguồn thanh toán".equals(row.label)
+                        && !"Tài khoản nguồn".equals(row.label)
+                        && !"Phương thức".equals(row.label)) {
                     displayRows.add(row);
                 }
             }
@@ -320,13 +326,18 @@ public final class TransactionExecutionFragment extends Fragment {
         populateDetailRows(binding.confirmDetailsCard, displayRows, false);
     }
 
-    private boolean isBillOrOrderPayment() {
+    private boolean supportsPaymentSourceSelection() {
         return request != null && (request.kind == TransactionFlowRequest.Kind.BILL_PAYMENT
                 || request.kind == TransactionFlowRequest.Kind.ORDER_PAYMENT);
     }
 
+    private boolean isTransfer() {
+        return request != null && (request.kind == TransactionFlowRequest.Kind.INTERNAL_TRANSFER
+                || request.kind == TransactionFlowRequest.Kind.EXTERNAL_TRANSFER);
+    }
+
     private void loadPaymentAccounts() {
-        if (!isBillOrOrderPayment() || customerUid == null || readRepository == null) return;
+        if (!supportsPaymentSourceSelection() || customerUid == null || readRepository == null) return;
         if (paymentAccounts != null) paymentAccounts.removeObservers(getViewLifecycleOwner());
         accountsLoading = true;
         paymentAccountsLoadFailed = false;
@@ -494,7 +505,7 @@ public final class TransactionExecutionFragment extends Fragment {
     }
 
     private void renderPaymentSource() {
-        if (binding == null || !isBillOrOrderPayment()) return;
+        if (binding == null || !supportsPaymentSourceSelection()) return;
         ViewTransactionAccountBinding source = binding.paymentSource;
         boolean nimbusSelected = "NIMBUS_ACCOUNT".equals(selectedPaymentMethod);
         source.changeAccount.setVisibility(View.VISIBLE);
@@ -560,7 +571,8 @@ public final class TransactionExecutionFragment extends Fragment {
         }
         TransactionPresentation.ReceiptModel receipt = TransactionPresentation.buildReceipt(
                 request, intentId, providerReference, authoritativeFee, displayTimestamp,
-                isBillOrOrderPayment() ? selectedPaymentMethod : null, selectedPaymentAccountId, pending);
+                (supportsPaymentSourceSelection() || isTransfer()) ? selectedPaymentMethod : null,
+                selectedPaymentAccountId, pending);
 
         binding.successMiniTitle.setText(receipt.miniHeaderTitle);
         binding.successHeadline.setText(receipt.headline);
@@ -843,6 +855,8 @@ public final class TransactionExecutionFragment extends Fragment {
 
     private String intentPostPath(@NonNull TransactionFlowRequest.Kind kind) {
         switch (kind) {
+            case SAVINGS_DEPOSIT:
+            case SAVINGS_WITHDRAWAL:
             case INTERNAL_TRANSFER: return "/transfers/intents";
             case EXTERNAL_TRANSFER: return "/external-transfers";
             case WITHDRAWAL: return "/money-requests/intents";
@@ -855,6 +869,8 @@ public final class TransactionExecutionFragment extends Fragment {
 
     private String intentRecoveryPath(@NonNull TransactionFlowRequest.Kind kind) {
         switch (kind) {
+            case SAVINGS_DEPOSIT:
+            case SAVINGS_WITHDRAWAL:
             case INTERNAL_TRANSFER: return "/transfers/by-request/";
             case EXTERNAL_TRANSFER:
             case WITHDRAWAL: return "/demo-movements/by-request/";
@@ -869,19 +885,32 @@ public final class TransactionExecutionFragment extends Fragment {
             throws JSONException {
         JSONObject body = new JSONObject().put("requestId", reqId);
         switch (req.kind) {
-            case INTERNAL_TRANSFER:
-                body.put("sourceAccountId", req.sourceAccountId)
+            case SAVINGS_DEPOSIT:
+            case SAVINGS_WITHDRAWAL:
+                body.put("sourceId", req.sourceAccountId)
+                        .put("target", new JSONObject().put("kind", "ACCOUNT").put("id", req.recipientAccountId))
                         .put("amountMinor", req.amountMinor)
                         .put("currency", req.currency);
+                break;
+            case INTERNAL_TRANSFER:
+                body.put("paymentMethod", selectedPaymentMethod)
+                        .put("amountMinor", req.amountMinor)
+                        .put("currency", req.currency);
+                if ("NIMBUS_ACCOUNT".equals(selectedPaymentMethod) && selectedPaymentAccountId != null) {
+                    body.put("sourceAccountId", selectedPaymentAccountId);
+                }
                 if (req.targetNumber != null) body.put("destinationPhone", req.targetNumber);
                 if (req.recipientAccountId != null) body.put("recipientAccountId", req.recipientAccountId);
                 break;
             case EXTERNAL_TRANSFER:
-                body.put("accountId", req.sourceAccountId)
+                body.put("paymentMethod", selectedPaymentMethod)
                         .put("amountMinor", req.amountMinor)
                         .put("currency", req.currency)
                         .put("bankCode", req.bankCode)
                         .put("beneficiaryAccount", req.targetNumber);
+                if ("NIMBUS_ACCOUNT".equals(selectedPaymentMethod) && selectedPaymentAccountId != null) {
+                    body.put("accountId", selectedPaymentAccountId);
+                }
                 break;
             case WITHDRAWAL:
                 body.put("accountId", req.sourceAccountId)
@@ -918,7 +947,7 @@ public final class TransactionExecutionFragment extends Fragment {
             }
             try {
                 JSONObject result = new JSONObject(task.getResult().body);
-                if (isBillOrOrderPayment()) {
+                if (supportsPaymentSourceSelection() || isTransfer()) {
                     String recoveredRequestId = result.optString("requestId", "");
                     if (!recoveredRequestId.isEmpty()) requestId = recoveredRequestId;
                     String recoveredMethod = result.optString("paymentMethod", "");
@@ -998,6 +1027,8 @@ public final class TransactionExecutionFragment extends Fragment {
             case ORDER_PAYMENT:
                 showPendingCard("Giao dịch đang chờ xác nhận thanh toán.");
                 break;
+            case SAVINGS_DEPOSIT:
+            case SAVINGS_WITHDRAWAL:
             case INTERNAL_TRANSFER:
             default:
                 if ("STRIPE_TREASURY".equals(intentResult.optString("provider"))) {
@@ -1148,6 +1179,8 @@ public final class TransactionExecutionFragment extends Fragment {
         commitPending = true;
         setBusy(true);
         switch (request.kind) {
+            case SAVINGS_DEPOSIT:
+            case SAVINGS_WITHDRAWAL:
             case INTERNAL_TRANSFER:
                 commitInternalTransfer();
                 break;
@@ -1193,6 +1226,20 @@ public final class TransactionExecutionFragment extends Fragment {
                         dismissOtpDialog();
                         renderConfirmationStep();
                         showToast("Giao dịch chưa hoàn tất. Số dư chưa thay đổi.");
+                        return;
+                    }
+                    String clientSecret = json.optString("clientSecret", "");
+                    if (!json.isNull("clientSecret") && !clientSecret.isEmpty()) {
+                        if (paymentSheet == null) {
+                            dismissOtpDialog();
+                            commitPending = false;
+                            forgetPending();
+                            renderConfirmationStep();
+                            showToast("Cổng thanh toán thẻ Stripe chưa được cấu hình.");
+                            return;
+                        }
+                        dismissOtpDialog();
+                        presentStripePaymentSheet(clientSecret, json);
                         return;
                     }
                 } catch (JSONException ignored) { }
@@ -1252,6 +1299,20 @@ public final class TransactionExecutionFragment extends Fragment {
                 dismissOtpDialog();
                 renderConfirmationStep();
                 showToast("Giao dịch chưa hoàn tất. Số dư chưa thay đổi.");
+                return;
+            }
+            String clientSecret = result.optString("clientSecret", "");
+            if (!result.isNull("clientSecret") && !clientSecret.isEmpty()) {
+                if (paymentSheet == null) {
+                    dismissOtpDialog();
+                    commitPending = false;
+                    forgetPending();
+                    renderConfirmationStep();
+                    showToast("Cổng thanh toán thẻ Stripe chưa được cấu hình.");
+                    return;
+                }
+                dismissOtpDialog();
+                presentStripePaymentSheet(clientSecret, result);
                 return;
             }
             commitPending = "COMMIT_PENDING".equalsIgnoreCase(state);
@@ -1599,7 +1660,17 @@ public final class TransactionExecutionFragment extends Fragment {
 
     private void navigateHome() {
         if (binding == null || !isAdded()) return;
-        Navigation.findNavController(requireView()).popBackStack(R.id.customerHome, false);
+        var navigation = Navigation.findNavController(requireView());
+        if (isSavingsMovement()) {
+            navigation.navigateUp();
+        } else {
+            navigation.popBackStack(R.id.customerHome, false);
+        }
+    }
+
+    private boolean isSavingsMovement() {
+        return request != null && (request.kind == TransactionFlowRequest.Kind.SAVINGS_DEPOSIT
+                || request.kind == TransactionFlowRequest.Kind.SAVINGS_WITHDRAWAL);
     }
 
     private void copyToClipboard(@NonNull String value) {
@@ -1655,7 +1726,7 @@ public final class TransactionExecutionFragment extends Fragment {
         boolean canChangeSource = canChangePaymentSource();
         if (!canChangeSource) dismissPaymentSourceMenu();
         binding.paymentSource.changeAccount.setEnabled(canChangeSource);
-        if (isBillOrOrderPayment() && intentId == null && "NIMBUS_ACCOUNT".equals(selectedPaymentMethod)) {
+        if (supportsPaymentSourceSelection() && intentId == null && "NIMBUS_ACCOUNT".equals(selectedPaymentMethod)) {
             if (accountsLoading || paymentAccountsLoadFailed || selectedPaymentAccountId == null) {
                 enabled = false;
                 buttonText = accountsLoading ? getString(R.string.transaction_account_loading)

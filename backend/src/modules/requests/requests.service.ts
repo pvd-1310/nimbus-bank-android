@@ -53,6 +53,8 @@ export class RequestService {
     check(["DEPOSIT", "WITHDRAWAL", "EXTERNAL_TRANSFER"].includes(input.type), "INVALID_TYPE");
     check(input.type !== "DEPOSIT", "TOP_UP_REQUIRES_CARD", 409);
     const external = input.type === "EXTERNAL_TRANSFER";
+    const paymentMethod = external && input.paymentMethod === "STRIPE_CARD" ? "STRIPE_CARD" : "NIMBUS_ACCOUNT";
+    if (paymentMethod === "NIMBUS_ACCOUNT") key(input.accountId);
     if (external) {
       check(externalBanks.some((bank) => bank.code === input.bankCode), "INVALID_BANK");
       check(/^0{9}[12]$/.test(input.beneficiaryAccount), "DEMO_BENEFICIARY_REQUIRED");
@@ -66,13 +68,18 @@ export class RequestService {
         check(old.payloadDigest === hash, "IDEMPOTENCY_CONFLICT", 409);
         return this.demoResult(old);
       }
-      const account = await this.demoAccount(t, a, input.accountId, input.currency);
-      check(input.type === "DEPOSIT" || account.availableMinor >= input.amountMinor, "INSUFFICIENT_FUNDS", 409);
+      if (paymentMethod === "NIMBUS_ACCOUNT") {
+        const account = await this.demoAccount(t, a, input.accountId, input.currency);
+        check(input.type === "DEPOSIT" || account.availableMinor >= input.amountMinor, "INSUFFICIENT_FUNDS", 409);
+      } else {
+        check(a.role === "CUSTOMER", "FORBIDDEN", 403);
+      }
       const now = this.bank.now();
       const destinationBankName = external ? externalBankName(input.bankCode) : undefined;
       const intent = {
         id, actorUid: a.uid, kind: "DEMO_MOVEMENT", movement: input.type,
-        requestId: input.requestId, sourceAccountId: input.accountId,
+        requestId: input.requestId,
+        ...(paymentMethod === "NIMBUS_ACCOUNT" ? { sourceAccountId: input.accountId } : { sourceId: "STRIPE", paymentMethod }),
         destinationAccountId: external ? input.bankCode + "_" + input.beneficiaryAccount : "DEMO_CASH",
         ...(external ? { bankCode: input.bankCode, destinationBankName, beneficiaryAccount: input.beneficiaryAccount } : {}),
         amountMinor: input.amountMinor, feeMinor: 0, currency: input.currency,

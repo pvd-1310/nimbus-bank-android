@@ -4,7 +4,7 @@ import type { Doc, Tx } from "../../core/store.js";
 import { digest, generateAccountNumber } from "../../shared/crypto.js";
 import { check } from "../../shared/errors.js";
 import { id } from "../../shared/validation.js";
-import { mortgageSchedule } from "./calculations.js";
+import { mortgageSchedule, savingsElapsedDays, savingsMaturityInterest } from "./calculations.js";
 
 const DEFAULT_SAVINGS_BPS = 480;
 const DEFAULT_LOAN_BPS = 850;
@@ -166,11 +166,12 @@ export function registerProductsRoutes(route: Route, d: AppDependencies) {
       const principal = Number(detail?.principalMinor ?? sav.balanceMinor ?? 0);
       const openedAt = Number(detail?.openedAt ?? now);
       const termMonths = Number(detail?.termMonths ?? 12);
-      const elapsedDays = Math.max(0, Math.floor((now - openedAt) / 86_400_000));
+      const adjustment = Number(detail?.principalDayAdjustment ?? 0);
+      const elapsedDays = savingsElapsedDays(openedAt, now);
       const matured = typeof detail?.maturityAt === "number" && now >= detail.maturityAt;
       const interestMinor = matured
-        ? Math.round(principal * (policy.annualRateBasisPoints / 10000) * (termMonths / 12))
-        : Math.round(principal * (policy.annualRateBasisPoints / 10000) * (elapsedDays / 365));
+        ? savingsMaturityInterest(principal, adjustment, savingsElapsedDays(openedAt, detail.maturityAt), termMonths, policy.annualRateBasisPoints)
+        : Math.round(Math.max(0, principal * elapsedDays - adjustment) * (policy.annualRateBasisPoints / 10000) / 365);
       const payoutMinor = principal + interestMinor;
 
       const { id: _savId, _cursor: _savCur, ...savData } = sav;

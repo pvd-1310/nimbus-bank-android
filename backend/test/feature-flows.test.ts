@@ -84,6 +84,34 @@ beforeEach(async () => {
   });
 });
 const auth = "Bearer test";
+it("settles a savings deposit through the transfer API and excludes it from earlier interest", async () => {
+  const now = Date.now();
+  await store.run(async (t) => {
+    t.set("savingsDetails/savings", {
+      principalMinor: 1000, openedAt: now - 30.5 * 86_400_000,
+      maturityAt: now + 30 * 86_400_000, termMonths: 2,
+    });
+    t.set("ratePolicies/bank-savings", {
+      rateType: "SAVINGS", annualRateBasisPoints: 1000, effectiveFrom: 0, version: 1,
+    });
+  });
+  const api = request(app);
+  const intent = await api.post("/transfers/intents").set("Authorization", auth).send({
+    requestId: "deposit-to-savings", sourceId: "checking", target: { kind: "ACCOUNT", id: "savings" },
+    amountMinor: 400, currency: "VND",
+  }).expect(200);
+  const path = "/intents/" + intent.body.intentId;
+  const otp = await api.post(path + "/otp").set("Authorization", auth).send({}).expect(200);
+  await api.post(path + "/verify-otp").set("Authorization", auth)
+    .send({ challengeId: otp.body.challengeId, code: otp.body.code }).expect(200);
+  await api.post("/transfers/" + intent.body.intentId + "/commit").set("Authorization", auth).send({}).expect(200);
+  const history = await api.get("/transactions?accountId=savings").set("Authorization", auth).expect(200);
+  expect(history.body.items).toMatchObject([{ type: "TRANSFER_RECEIVED", amountMinor: 400, balanceAfterMinor: 1400 }]);
+  const closure = await api.post("/savings/savings/close").set("Authorization", auth)
+    .send({ destinationAccountId: "checking", requestId: "close-savings" }).expect(200);
+  expect(closure.body).toMatchObject({ principalMinor: 1400, interestMinor: 8, payoutMinor: 1408 });
+});
+
 it("keeps scoped checking details and missing-account behavior", async () => {
   expect(
     (
