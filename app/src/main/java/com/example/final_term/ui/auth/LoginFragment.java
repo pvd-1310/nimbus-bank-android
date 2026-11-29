@@ -31,12 +31,6 @@ public final class LoginFragment extends Fragment {
     private boolean faceBusy;
     private boolean preserveFaceError;
 
-    @Override
-    public void onResume() {
-        super.onResume();
-        WelcomeGuide.showIfNeeded(this);
-    }
-
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
