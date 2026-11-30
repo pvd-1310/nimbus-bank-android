@@ -155,7 +155,8 @@ public final class TransactionExecutionFragment extends Fragment {
         if (savedInstanceState == null && supportsPaymentSourceSelection() && request.sourceAccountId != null) {
             selectedPaymentMethod = "NIMBUS_ACCOUNT";
         } else if (savedInstanceState == null && isTransfer()) {
-            selectedPaymentMethod = request.sourceAccountId != null ? "NIMBUS_ACCOUNT" : "STRIPE_CARD";
+            selectedPaymentMethod = ("STRIPE_CARD".equals(request.methodLabel) || request.sourceAccountId == null)
+                    ? "STRIPE_CARD" : "NIMBUS_ACCOUNT";
             selectedPaymentAccountId = request.sourceAccountId;
         }
         if (resolvedBillId == null && request != null) {
@@ -227,7 +228,7 @@ public final class TransactionExecutionFragment extends Fragment {
         binding.securityButton.setOnClickListener(v -> showSecurityInfoDialog());
         binding.btnConfirmSubmit.setOnClickListener(v -> onConfirmSubmitClicked());
         ViewTransactionAccountBinding paymentSource = binding.paymentSource;
-        paymentSource.accountRole.setText(R.string.source_account);
+        paymentSource.accountRole.setText(R.string.payment_method_label);
         paymentSource.accountBalance.setTextSize(18);
         paymentSource.accountName.setTextSize(13);
         var sourceDropdownButton = paymentSource.changeAccount;
@@ -381,9 +382,8 @@ public final class TransactionExecutionFragment extends Fragment {
         selectedPaymentAccountNumber = null;
         selectedPaymentAvailableMinor = 0;
 
-        if (paymentMethodManuallySelected) return;
         if (eligiblePaymentAccounts.isEmpty()) {
-            selectedPaymentMethod = "STRIPE_CARD";
+            if (!paymentMethodManuallySelected) selectedPaymentMethod = "STRIPE_CARD";
             return;
         }
 
@@ -395,7 +395,7 @@ public final class TransactionExecutionFragment extends Fragment {
             }
         }
         rememberPaymentAccount(fallbackAccount);
-        selectedPaymentMethod = "NIMBUS_ACCOUNT";
+        if (!paymentMethodManuallySelected) selectedPaymentMethod = "NIMBUS_ACCOUNT";
     }
 
     private boolean canChangePaymentSource() {
@@ -516,6 +516,26 @@ public final class TransactionExecutionFragment extends Fragment {
         source.accountStatus.setVisibility(View.GONE);
         if (!nimbusSelected) {
             source.accountBalance.setText(R.string.payment_source_stripe);
+            int status = 0;
+            if (selectedPaymentAccountId == null) {
+                status = eligiblePaymentAccounts.isEmpty()
+                        ? R.string.transaction_account_unavailable : R.string.transaction_account_choose;
+            } else {
+                String number = AccountSourcePresentation.number(
+                        requireContext(), selectedPaymentAccountId, selectedPaymentAccountNumber);
+                String amount = ReadSummaryFormatter.formatCurrency(selectedPaymentAvailableMinor, request.currency);
+                source.accountName.setText(getString(R.string.transaction_account_name, number, amount));
+                source.accountName.setVisibility(View.VISIBLE);
+                if (selectedPaymentAvailableMinor < request.amountMinor) status = R.string.payment_source_insufficient;
+            }
+            if (accountsLoading) status = R.string.transaction_account_loading;
+            if (paymentAccountsLoadFailed) status = R.string.transaction_account_load_error;
+            if (status != 0) {
+                source.accountStatus.setText(status);
+                source.accountStatus.setTextColor(ContextCompat.getColor(requireContext(),
+                        status == R.string.payment_source_insufficient ? R.color.danger : R.color.ink_muted));
+                source.accountStatus.setVisibility(View.VISIBLE);
+            }
             return;
         }
 
@@ -896,7 +916,7 @@ public final class TransactionExecutionFragment extends Fragment {
                 body.put("paymentMethod", selectedPaymentMethod)
                         .put("amountMinor", req.amountMinor)
                         .put("currency", req.currency);
-                if ("NIMBUS_ACCOUNT".equals(selectedPaymentMethod) && selectedPaymentAccountId != null) {
+                if (selectedPaymentAccountId != null) {
                     body.put("sourceAccountId", selectedPaymentAccountId);
                 }
                 if (req.targetNumber != null) body.put("destinationPhone", req.targetNumber);
@@ -908,7 +928,7 @@ public final class TransactionExecutionFragment extends Fragment {
                         .put("currency", req.currency)
                         .put("bankCode", req.bankCode)
                         .put("beneficiaryAccount", req.targetNumber);
-                if ("NIMBUS_ACCOUNT".equals(selectedPaymentMethod) && selectedPaymentAccountId != null) {
+                if (selectedPaymentAccountId != null) {
                     body.put("accountId", selectedPaymentAccountId);
                 }
                 break;
@@ -928,7 +948,7 @@ public final class TransactionExecutionFragment extends Fragment {
             default:
                 body.put("billId", resolvedBillId);
                 body.put("paymentMethod", selectedPaymentMethod);
-                if ("NIMBUS_ACCOUNT".equals(selectedPaymentMethod) && selectedPaymentAccountId != null)
+                if (selectedPaymentAccountId != null)
                     body.put("sourceAccountId", selectedPaymentAccountId);
                 break;
         }
@@ -952,14 +972,12 @@ public final class TransactionExecutionFragment extends Fragment {
                     if (!recoveredRequestId.isEmpty()) requestId = recoveredRequestId;
                     String recoveredMethod = result.optString("paymentMethod", "");
                     if (!recoveredMethod.isEmpty()) selectedPaymentMethod = recoveredMethod;
-                    if ("NIMBUS_ACCOUNT".equals(selectedPaymentMethod)) {
-                        String recoveredAccountId = result.optString("sourceAccountId", result.optString("sourceId", ""));
-                        if (!recoveredAccountId.isEmpty() && !recoveredAccountId.equals(selectedPaymentAccountId)) {
-                            selectedPaymentAccountId = recoveredAccountId;
-                            selectedPaymentAccountNumber = null;
-                            selectedPaymentAvailableMinor = 0;
-                            restorePaymentAccount();
-                        }
+                    String recoveredAccountId = result.optString("sourceAccountId", result.optString("sourceId", ""));
+                    if (!recoveredAccountId.isEmpty() && !recoveredAccountId.equals(selectedPaymentAccountId)) {
+                        selectedPaymentAccountId = recoveredAccountId;
+                        selectedPaymentAccountNumber = null;
+                        selectedPaymentAvailableMinor = 0;
+                        restorePaymentAccount();
                     }
                 }
                 authoritativeFee = result.optLong("feeMinor", authoritativeFee);
@@ -1404,7 +1422,7 @@ public final class TransactionExecutionFragment extends Fragment {
                     .put("billId", resolvedBillId)
                     .put("requestId", requestId)
                     .put("paymentMethod", selectedPaymentMethod);
-            if ("NIMBUS_ACCOUNT".equals(selectedPaymentMethod)) paymentBody.put("sourceAccountId", selectedPaymentAccountId);
+            if (selectedPaymentAccountId != null) paymentBody.put("sourceAccountId", selectedPaymentAccountId);
             String body = paymentBody.toString();
             api.post("/payments", body).continueWithTask(task -> {
                 BackendApiClient.Response response = task.isSuccessful() ? task.getResult() : null;
@@ -1730,11 +1748,11 @@ public final class TransactionExecutionFragment extends Fragment {
         boolean canChangeSource = canChangePaymentSource();
         if (!canChangeSource) dismissPaymentSourceMenu();
         binding.paymentSource.changeAccount.setEnabled(canChangeSource);
-        if (supportsPaymentSourceSelection() && intentId == null && "NIMBUS_ACCOUNT".equals(selectedPaymentMethod)) {
+        if (supportsPaymentSourceSelection() && intentId == null) {
             if (accountsLoading || paymentAccountsLoadFailed || selectedPaymentAccountId == null) {
                 enabled = false;
                 buttonText = accountsLoading ? getString(R.string.transaction_account_loading)
-                        : "Chọn nguồn tiền để tiếp tục";
+                        : "Chọn tài khoản để tiếp tục";
             } else if (selectedPaymentAvailableMinor < request.amountMinor) {
                 enabled = false;
                 buttonText = getString(R.string.payment_source_insufficient);

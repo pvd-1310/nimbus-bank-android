@@ -67,7 +67,9 @@ final class TransactionAccountPicker {
     void setRole(boolean deposit) {
         this.deposit = deposit;
         if (deposit) stripeSelected = false;
-        binding.accountRole.setText(deposit ? R.string.transaction_account_deposit : R.string.source_account);
+        binding.accountRole.setText(deposit
+                ? R.string.transaction_account_deposit
+                : allowStripeSource ? R.string.payment_method_label : R.string.source_account);
         binding.fundingMethod.setVisibility(deposit ? View.VISIBLE : View.GONE);
         dismiss();
         updateView();
@@ -131,15 +133,14 @@ final class TransactionAccountPicker {
     }
 
     @Nullable String selectedId() {
-        return stripeSelected ? null : selection.id;
+        return selection.id;
     }
 
     @Nullable AccountSummary selectedAccount() {
-        return !stripeSelected && selection.status == ReadModelResult.Status.SUCCESS ? selection.selected() : null;
+        return selection.status == ReadModelResult.Status.SUCCESS ? selection.selected() : null;
     }
 
     boolean exceedsAvailable(long amount) {
-        if (stripeSelected) return false;
         AccountSummary account = selectedAccount();
         return !deposit && account != null && account.availableMinor != null && amount > account.availableMinor;
     }
@@ -171,7 +172,13 @@ final class TransactionAccountPicker {
             binding.accountBalance.setText(R.string.payment_source_stripe);
             binding.accountBalance.setVisibility(View.VISIBLE);
             binding.accountBalance.setContentDescription(null);
-            binding.accountName.setVisibility(View.GONE);
+            AccountSummary account = selection.selected();
+            if (account != null) {
+                binding.accountName.setText(context.getString(R.string.transaction_account_name, label(account), balance(account)));
+                binding.accountName.setVisibility(View.VISIBLE);
+            } else {
+                binding.accountName.setVisibility(View.GONE);
+            }
             binding.accountStatus.setVisibility(View.GONE);
             binding.changeAccount.setVisibility(View.VISIBLE);
             binding.changeAccount.setText(null);

@@ -141,6 +141,13 @@ public final class TransactionFlowRequest implements Parcelable {
                 orderCustomerDetails, serviceName, providerName, quantity);
     }
 
+    public TransactionFlowRequest withMethodLabel(@NonNull String label) {
+        return new TransactionFlowRequest(kind, amountMinor, currency, sourceAccountId, sourceLabel,
+                recipientName, recipientVerified, bankName, bankSubtitle, bankCode, targetNumber,
+                label, note, recipientAccountId, billId, orderCategory, productId,
+                orderCustomerDetails, serviceName, providerName, quantity);
+    }
+
     public static TransactionFlowRequest internalTransfer(
             @Nullable String sourceAccountId,
             long amountMinor,

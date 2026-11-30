@@ -207,9 +207,9 @@ public final class TransactionPresentation {
                 addEntityRows(rows, req);
                 if (!rows.isEmpty() && "Nguồn thanh toán".equals(rows.get(0).label)) rows.remove(0);
                 boolean nimbus = "NIMBUS_ACCOUNT".equals(paymentMethod);
-                rows.add(0, DetailRow.wallet("Nguồn thanh toán", nimbus
-                        ? maskAccountLabel(paymentAccountId, "Tài khoản Nimbus") : "Thẻ (Stripe)"));
-                rows.add(DetailRow.method("Phương thức", nimbus ? "Tài khoản Nimbus" : "Thẻ Stripe"));
+                rows.add(0, DetailRow.wallet("Nguồn thanh toán",
+                        maskAccountLabel(paymentAccountId, "Tài khoản Nimbus")));
+                rows.add(DetailRow.method("Phương thức", nimbus ? "Tài khoản Nimbus" : "Thẻ Visa (Stripe)"));
                 break;
         }
         if (!isBlank(req.note)) {
@@ -296,9 +296,9 @@ public final class TransactionPresentation {
             String sourceLabel = isTransfer ? "Tài khoản nguồn" : "Nguồn thanh toán";
             if (rows.size() > 1 && sourceLabel.equals(rows.get(1).label)) rows.remove(1);
             boolean nimbus = "NIMBUS_ACCOUNT".equals(paymentMethod);
-            rows.add(1, DetailRow.wallet(sourceLabel, nimbus
-                    ? maskAccountLabel(paymentAccountId, "Tài khoản Nimbus") : "Thẻ (Stripe)"));
-            rows.add(DetailRow.method("Phương thức", nimbus ? "Tài khoản Nimbus" : "Thẻ Stripe"));
+            rows.add(1, DetailRow.wallet(sourceLabel,
+                    maskAccountLabel(paymentAccountId, "Tài khoản Nimbus")));
+            rows.add(DetailRow.method("Phương thức", nimbus ? "Tài khoản Nimbus" : "Thẻ Visa (Stripe)"));
         }
 
         String feeDisplay = feeMinor <= 0

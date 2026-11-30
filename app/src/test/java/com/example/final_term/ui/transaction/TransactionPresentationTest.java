@@ -92,11 +92,11 @@ public class TransactionPresentationTest {
                 null, 450_000L, "VND", null);
 
         TransactionPresentation.ConfirmationModel stripeBill =
-                TransactionPresentation.buildConfirmation(billReq, 0L, "STRIPE_CARD", null);
+                TransactionPresentation.buildConfirmation(billReq, 0L, "STRIPE_CARD", "acc_checking");
         assertEquals("Nguồn thanh toán", stripeBill.rows.get(0).label);
-        assertEquals("Thẻ (Stripe)", stripeBill.rows.get(0).value);
+        assertEquals("Tài khoản Nimbus (••• king)", stripeBill.rows.get(0).value);
         assertEquals("Phương thức", stripeBill.rows.get(stripeBill.rows.size() - 1).label);
-        assertEquals("Thẻ Stripe", stripeBill.rows.get(stripeBill.rows.size() - 1).value);
+        assertEquals("Thẻ Visa (Stripe)", stripeBill.rows.get(stripeBill.rows.size() - 1).value);
 
         TransactionPresentation.ConfirmationModel nimbusBill =
                 TransactionPresentation.buildConfirmation(billReq, 0L, "NIMBUS_ACCOUNT", "acc_checking");

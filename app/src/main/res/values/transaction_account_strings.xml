@@ -17,8 +17,9 @@
     <string name="transaction_account_cached">Dữ liệu đã lưu. Đang chờ cập nhật từ máy chủ.</string>
     <string name="transaction_account_reselect">Tài khoản trước đó không còn khả dụng. Vui lòng chọn lại.</string>
     <string name="transaction_account_insufficient">Số tiền vượt số dư khả dụng của tài khoản.</string>
-    <string name="payment_source_change_description">Chọn nguồn tiền thanh toán</string>
-    <string name="payment_source_stripe">Thẻ Stripe</string>
+    <string name="payment_method_label">Phương thức</string>
+    <string name="payment_source_change_description">Chọn phương thức thanh toán</string>
+    <string name="payment_source_stripe">Thẻ Visa (Stripe)</string>
     <string name="payment_source_retry_accounts">Tải lại tài khoản thanh toán</string>
     <string name="payment_source_insufficient">Số dư tài khoản không đủ</string>
 </resources>

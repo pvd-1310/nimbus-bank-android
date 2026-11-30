@@ -31,13 +31,14 @@ export class TransferService {
     check(a.role === "CUSTOMER", "FORBIDDEN", 403);
     key(input.requestId);
     const paymentMethod = input.paymentMethod === "STRIPE_CARD" ? "STRIPE_CARD" : "NIMBUS_ACCOUNT";
-    if (paymentMethod === "NIMBUS_ACCOUNT") key(input.sourceAccountId);
+    key(input.sourceAccountId);
     const destinationInput = String(input.destinationAccountId);
     minor(input.amountMinor);
     check(/^[A-Z]{3}$/.test(input.currency), "INVALID_CURRENCY");
     const payload = paymentMethod === "STRIPE_CARD"
       ? {
           paymentMethod,
+          sourceAccountId: input.sourceAccountId,
           destinationAccountId: destinationInput,
           amountMinor: input.amountMinor,
           currency: input.currency,
@@ -63,9 +64,7 @@ export class TransferService {
           faceRequired: old.faceRequired ?? false,
         };
       }
-      const src = paymentMethod === "NIMBUS_ACCOUNT"
-        ? await this.bank.owned(t, a, input.sourceAccountId)
-        : undefined;
+      const src = await this.bank.owned(t, a, input.sourceAccountId);
       let destinationAccountId = destinationInput;
       if (!input.directDestination && /^(?:0[0-9]{9}|\+84[0-9]{9})$/.test(destinationInput)) {
         const localPhone = destinationInput.startsWith("+84") ? "0" + destinationInput.slice(3) : destinationInput;
@@ -85,30 +84,26 @@ export class TransferService {
       } else key(destinationAccountId);
       const dst = await t.get("accounts/" + destinationAccountId);
       check(
-        dst && (src ? src.id !== destinationAccountId : dst.ownerUid !== a.uid),
+        dst && src.id !== destinationAccountId,
         "INVALID_DESTINATION",
       );
-      if (src) {
-        check(
-          src.status === "ACTIVE" && dst.status === "ACTIVE",
-          "ACCOUNT_INACTIVE",
-        );
-        savingsInTransfer(src, dst, a.uid);
-        check(
-          src.currency === input.currency && dst.currency === input.currency,
-          "CURRENCY_MISMATCH",
-        );
-        check(src.availableMinor >= input.amountMinor, "INSUFFICIENT_FUNDS", 409);
-      } else {
-        check(dst.status === "ACTIVE", "ACCOUNT_INACTIVE");
-        check(dst.type === "CHECKING", "INVALID_ACCOUNT", 409);
-        check(dst.currency === input.currency, "CURRENCY_MISMATCH");
-      }
-      const policy = src ? await t.get("checkingDetails/" + input.sourceAccountId) : undefined;
-      const policyDigest = digest(policy ?? (src ? {} : { paymentMethod }));
+      check(
+        src.status === "ACTIVE" && dst.status === "ACTIVE",
+        "ACCOUNT_INACTIVE",
+      );
+      savingsInTransfer(src, dst, a.uid);
+      check(
+        src.currency === input.currency && dst.currency === input.currency,
+        "CURRENCY_MISMATCH",
+      );
+      check(src.availableMinor >= input.amountMinor, "INSUFFICIENT_FUNDS", 409);
+      const policy = await t.get("checkingDetails/" + input.sourceAccountId);
+      const policyDigest = digest(policy ?? (paymentMethod === "STRIPE_CARD" ? { paymentMethod } : {}));
       const d = {
         ...payload,
-        ...(src ? { sourceId: input.sourceAccountId } : { sourceId: "STRIPE", paymentMethod }),
+        sourceId: input.sourceAccountId,
+        sourceAccountId: input.sourceAccountId,
+        ...(paymentMethod === "STRIPE_CARD" ? { paymentMethod } : {}),
         destinationAccountId,
         id,
         actorUid: a.uid,

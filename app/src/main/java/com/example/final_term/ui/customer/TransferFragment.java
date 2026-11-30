@@ -454,8 +454,8 @@ public final class TransferFragment extends Fragment {
 
     private void validateAndProceedToConfirm() {
         boolean stripeSource = accountPicker.isStripeSelected();
-        ReadModels.AccountSummary account = stripeSource ? null : accountPicker.selectedAccount();
-        if (!stripeSource && account == null) return;
+        ReadModels.AccountSummary account = accountPicker.selectedAccount();
+        if (account == null) return;
         String target = text(binding.targetInput.getText());
         String amount = text(binding.amountInput.getText());
         if (!validTarget(target) || (!Phase2Presentation.validRequestAmount(amount) || getCurrentAmount() <= 0)) {
@@ -468,8 +468,8 @@ public final class TransferFragment extends Fragment {
             return;
         }
         long amountMinor = getCurrentAmount();
-        if (!stripeSource && accountPicker.exceedsAvailable(amountMinor)) return;
-        confirmedSource = account == null ? null : account.id;
+        if (accountPicker.exceedsAvailable(amountMinor)) return;
+        confirmedSource = account.id;
         if (!Phase2Presentation.requiresRecipientLookup(cashOperation, external)) {
             navigateToTransactionFlow(target, amountMinor, account);
             return;
@@ -484,9 +484,9 @@ public final class TransferFragment extends Fragment {
             api.post("/transfers/recipient", body).addOnCompleteListener(task -> {
                 if (binding != view) return;
                 setBusy(false);
-                ReadModels.AccountSummary selected = stripeSource ? null : accountPicker.selectedAccount();
-                if (!stripeSource && (selected == null || account == null
-                        || !account.id.equals(selected.id) || accountPicker.exceedsAvailable(amountMinor))) {
+                ReadModels.AccountSummary selected = accountPicker.selectedAccount();
+                if (selected == null || account == null
+                        || !account.id.equals(selected.id) || accountPicker.exceedsAvailable(amountMinor)) {
                     status("");
                     return;
                 }
@@ -589,6 +589,9 @@ public final class TransferFragment extends Fragment {
         flowRequest = account != null
                 ? flowRequest.withSourceLabel(accountPicker.label(account))
                 : flowRequest.withSourceLabel(getString(R.string.payment_source_stripe));
+        if (accountPicker.isStripeSelected()) {
+            flowRequest = flowRequest.withMethodLabel("STRIPE_CARD");
+        }
         Navigation.findNavController(requireView()).navigate(R.id.transactionFlow, flowRequest.toBundle());
     }
 

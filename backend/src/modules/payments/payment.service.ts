@@ -20,7 +20,14 @@ const compatiblePayment = (d: Doc | undefined): Doc | undefined =>
       }
     : undefined;
 
-async function recordBillPayment(t: Tx, id: string, payment: Doc, intent: Doc | undefined, committedAt: number) {
+async function recordBillPayment(
+  t: Tx,
+  id: string,
+  payment: Doc,
+  intent: Doc | undefined,
+  committedAt: number,
+  balanceAfterMinor?: number,
+) {
   const path = "transactions/stripe_" + id;
   if (await t.get(path)) return;
   t.set(path, {
@@ -31,6 +38,7 @@ async function recordBillPayment(t: Tx, id: string, payment: Doc, intent: Doc | 
     paymentId: id,
     billId: payment.billId,
     ...(payment.sourceAccountId ? { sourceAccountId: payment.sourceAccountId } : {}),
+    ...(balanceAfterMinor !== undefined ? { balanceAfterMinor } : {}),
     amountMinor: payment.amountMinor,
     currency: payment.currency,
     status: "SETTLED",
@@ -47,7 +55,7 @@ export class Payments {
   async prepare(a: Actor, billId: string, requestId: string, paymentMethod = "STRIPE_CARD", sourceAccountId?: string) {
     check(paymentMethod === "STRIPE_CARD" || paymentMethod === "NIMBUS_ACCOUNT", "INVALID_PAYMENT_METHOD");
     if (paymentMethod === "STRIPE_CARD") check(this.provider, "SETUP_REQUIRED", 503);
-    if (paymentMethod === "NIMBUS_ACCOUNT") key(sourceAccountId);
+    key(sourceAccountId);
     key(billId);
     key(requestId);
     return this.bank.store.run(async (t) => {
@@ -75,7 +83,7 @@ export class Payments {
           409,
         );
         check((intent.paymentMethod ?? "STRIPE_CARD") === paymentMethod &&
-          (intent.sourceAccountId ?? undefined) === (paymentMethod === "NIMBUS_ACCOUNT" ? sourceAccountId : undefined), "IDEMPOTENCY_CONFLICT", 409);
+          (intent.sourceAccountId ?? undefined) === sourceAccountId, "IDEMPOTENCY_CONFLICT", 409);
         if (payment.amountMinor === 0 && payment.status === "CREATED" && !payment.providerId) {
           // Stripe rejected the zero amount. The corrected amount needs its own OTP.
           t.set("payments/" + lock.paymentId, { ...payment, status: "CANCELLED" });
@@ -103,13 +111,10 @@ export class Payments {
         ? digest(["PAYMENT_INVALID_AMOUNT", originalId])
         : requestId;
       const id = replacesInvalidAmount ? digest([a.uid, "PAYMENT", paymentRequestId]) : originalId;
-      if (paymentMethod === "NIMBUS_ACCOUNT") {
-        const account = await this.bank.owned(t, a, sourceAccountId!);
-        check(account.type === "CHECKING" && account.status === "ACTIVE" && account.currency === "VND" && bill.currency === "VND", "INVALID_ACCOUNT", 409);
-      }
-      const hash = paymentMethod === "STRIPE_CARD"
-        ? digest([billId, bill.amountMinor, bill.currency])
-        : digest([billId, bill.amountMinor, bill.currency, paymentMethod, sourceAccountId]);
+      const account = await this.bank.owned(t, a, sourceAccountId!);
+      check(account.type === "CHECKING" && account.status === "ACTIVE" && account.currency === "VND" && bill.currency === "VND", "INVALID_ACCOUNT", 409);
+      check(Number.isSafeInteger(account.availableMinor) && account.availableMinor >= bill.amountMinor, "INSUFFICIENT_FUNDS", 409);
+      const hash = digest([billId, bill.amountMinor, bill.currency, paymentMethod, sourceAccountId]);
       const old = replacesInvalidAmount ? await t.get("transactionIntents/" + id) : original;
       if (old) {
         check((old.payloadDigest ?? old.digest) === hash, "IDEMPOTENCY_CONFLICT", 409);
@@ -119,8 +124,8 @@ export class Payments {
       this.checkQuote(bill);
       const intent = {
         id,
-        sourceId: paymentMethod === "NIMBUS_ACCOUNT" ? sourceAccountId : "STRIPE",
-        ...(paymentMethod === "NIMBUS_ACCOUNT" ? { sourceAccountId } : {}),
+        sourceId: sourceAccountId,
+        sourceAccountId,
         paymentMethod,
         feeMinor: 0,
         securityVersion: 1,
@@ -243,11 +248,14 @@ export class Payments {
         ? intent.kind === "TRANSFER"
         : intent.kind === "DEMO_MOVEMENT" && intent.movement === "EXTERNAL_TRANSFER";
       check(expectedKind && intent.paymentMethod === "STRIPE_CARD" && intent.status === "CREATED", "INVALID_INTENT", 409);
+      key(intent.sourceAccountId);
+      await this.validateSourceDebit(t, a.uid, intent.sourceAccountId, intent.amountMinor, intent.currency, this.bank.now());
       await this.bank.security.consume(t, intent);
       const record: Doc = {
         id,
         ownerUid: a.uid,
         purpose,
+        sourceAccountId: intent.sourceAccountId,
         destinationAccountId: intent.destinationAccountId,
         ...(intent.bankCode ? {
           bankCode: intent.bankCode,
@@ -302,6 +310,69 @@ export class Payments {
     });
   }
 
+  private async validateSourceDebit(
+    t: Tx,
+    ownerUid: string,
+    sourceAccountId: string,
+    amountMinor: number,
+    currency: string,
+    settledAt: number,
+  ) {
+    const account = await t.get("accounts/" + sourceAccountId);
+    check(account && account.ownerUid === ownerUid, "FORBIDDEN", 403);
+    check(account.type === "CHECKING" && account.status === "ACTIVE" && account.currency === currency, "INVALID_ACCOUNT", 409);
+    check(
+      Number.isSafeInteger(account.availableMinor) && account.availableMinor >= amountMinor &&
+      Number.isSafeInteger(account.bookedMinor) && account.bookedMinor >= amountMinor,
+      "INSUFFICIENT_FUNDS",
+      409,
+    );
+    const dayUtc = new Date(settledAt).toISOString().slice(0, 10);
+    const usageId = digest([sourceAccountId, dayUtc]);
+    const [policy, usage] = await Promise.all([
+      t.get("checkingDetails/" + sourceAccountId),
+      t.get("dailyUsage/" + usageId),
+    ]);
+    const dailyAmount = (usage?.amountMinor ?? 0) + amountMinor;
+    check(Number.isSafeInteger(dailyAmount), "AMOUNT_OVERFLOW");
+    if (policy?.dailyLimitMinor !== undefined) {
+      check(dailyAmount <= policy.dailyLimitMinor, "DAILY_LIMIT_EXCEEDED", 409);
+    }
+    return { account, usageId, dailyAmount, dayUtc };
+  }
+
+  private applySourceDebit(
+    t: Tx,
+    id: string,
+    sourceAccountId: string,
+    debit: { account: Doc; usageId: string; dailyAmount: number; dayUtc: string },
+    amountMinor: number,
+    currency: string,
+    settledAt: number,
+  ) {
+    const availableMinor = debit.account.availableMinor - amountMinor;
+    const bookedMinor = debit.account.bookedMinor - amountMinor;
+    check(availableMinor >= 0 && bookedMinor >= 0 && Number.isSafeInteger(bookedMinor), "INSUFFICIENT_FUNDS", 409);
+    t.set("dailyUsage/" + debit.usageId, { accountId: sourceAccountId, amountMinor: debit.dailyAmount, dayUtc: debit.dayUtc });
+    t.set("accounts/" + sourceAccountId, {
+      ...debit.account,
+      availableMinor,
+      bookedMinor,
+      balanceMinor: bookedMinor,
+      version: (debit.account.version ?? 0) + 1,
+    });
+    t.set("ledgerEntries/" + id + "_debit", {
+      transactionId: id,
+      accountId: sourceAccountId,
+      signedMinor: -amountMinor,
+      amountMinor,
+      direction: "DEBIT",
+      currency,
+      postedAt: settledAt,
+    });
+    return bookedMinor;
+  }
+
   private checkQuote(bill: Doc) {
     check(bill.quoteExpiresAt == null || this.bank.now() < bill.quoteExpiresAt, "QUOTE_EXPIRED", 410);
   }
@@ -329,6 +400,7 @@ export class Payments {
 
   async create(a: Actor, billId: string, requestId: string, paymentMethod = "STRIPE_CARD", sourceAccountId?: string) {
     if (paymentMethod === "STRIPE_CARD") check(this.provider, "SETUP_REQUIRED", 503);
+    key(sourceAccountId);
     key(billId);
     key(requestId);
     const id = digest([a.uid, "PAYMENT", requestId]);
@@ -339,14 +411,21 @@ export class Payments {
         check(existing.ownerUid === a.uid, "FORBIDDEN", 403);
         check(existing.gateway !== "SIMULATOR", "INVALID_STATE", 409);
         check(existing.billId === billId, "IDEMPOTENCY_CONFLICT", 409);
-        check((existing.paymentMethod ?? "STRIPE_CARD") === paymentMethod && (existing.sourceAccountId ?? undefined) === (paymentMethod === "NIMBUS_ACCOUNT" ? sourceAccountId : undefined), "IDEMPOTENCY_CONFLICT", 409);
+        check(
+          (existing.paymentMethod ?? "STRIPE_CARD") === paymentMethod &&
+          ((existing.sourceAccountId === undefined && existing.savedCardsEnabled !== true) ||
+            (existing.sourceAccountId ?? undefined) === sourceAccountId),
+          "IDEMPOTENCY_CONFLICT",
+          409,
+        );
         return existing;
       }
       const i = await this.bank.transfers.getIntent(t, a, id),
         bill = await t.get("bills/" + billId);
       check(i.kind === "PAYMENT" && i.sourceId !== "SIMULATOR" && i.billId === billId, "INVALID_INTENT");
-      check((i.paymentMethod ?? "STRIPE_CARD") === paymentMethod && (i.sourceAccountId ?? undefined) === (paymentMethod === "NIMBUS_ACCOUNT" ? sourceAccountId : undefined), "IDEMPOTENCY_CONFLICT", 409);
+      check((i.paymentMethod ?? "STRIPE_CARD") === paymentMethod && (i.sourceAccountId ?? undefined) === sourceAccountId, "IDEMPOTENCY_CONFLICT", 409);
       minor(i.amountMinor);
+      const debit = await this.validateSourceDebit(t, a.uid, sourceAccountId!, i.amountMinor, i.currency, this.bank.now());
       await this.bank.security.consume(t, i);
       check(
         bill?.ownerUid === a.uid && bill.status === "UNPAID",
@@ -365,32 +444,13 @@ export class Payments {
         409,
       );
       if (paymentMethod === "NIMBUS_ACCOUNT") {
-        const account = await this.bank.owned(t, a, sourceAccountId!);
-        check(account.type === "CHECKING" && account.status === "ACTIVE" && account.currency === "VND" && bill.currency === "VND", "INVALID_ACCOUNT", 409);
-        check(Number.isSafeInteger(account.availableMinor) && account.availableMinor >= i.amountMinor, "INSUFFICIENT_FUNDS", 409);
         const settledAt = this.bank.now();
-        const dayUtc = new Date(settledAt).toISOString().slice(0, 10);
-        const usageId = digest([sourceAccountId!, dayUtc]);
-        const [policy, usage, notifEnabled] = await Promise.all([
-          t.get("checkingDetails/" + sourceAccountId!),
-          t.get("dailyUsage/" + usageId),
-          this.bank.notifications.isTransactionEnabled(t, a.uid),
-        ]);
-        const dailyAmount = (usage?.amountMinor ?? 0) + i.amountMinor;
-        check(Number.isSafeInteger(dailyAmount), "AMOUNT_OVERFLOW");
-        if (policy?.dailyLimitMinor !== undefined) {
-          check(dailyAmount <= policy.dailyLimitMinor, "DAILY_LIMIT_EXCEEDED", 409);
-        }
-        const availableMinor = account.availableMinor - i.amountMinor;
-        const bookedMinor = account.bookedMinor - i.amountMinor;
-        check(bookedMinor >= 0 && Number.isSafeInteger(bookedMinor), "INSUFFICIENT_FUNDS", 409);
+        const notifEnabled = await this.bank.notifications.isTransactionEnabled(t, a.uid);
+        const bookedMinor = this.applySourceDebit(t, id, sourceAccountId!, debit, i.amountMinor, i.currency, settledAt);
         const p = { id, ownerUid: a.uid, purpose: "BILL_PAYMENT", billId, amountMinor: i.amountMinor, currency: i.currency,
           paymentMethod, sourceAccountId, status: "SUCCEEDED", gateway: "NIMBUS", authorizationDigest: i.digest, createdAt: settledAt, updatedAt: settledAt };
-        t.set("dailyUsage/" + usageId, { accountId: sourceAccountId, amountMinor: dailyAmount, dayUtc });
-        t.set("accounts/" + sourceAccountId, { ...account, availableMinor, bookedMinor, balanceMinor: bookedMinor, version: (account.version ?? 0) + 1 });
         t.set("payments/" + id, p);
         t.set("transactions/stripe_" + id, { ownerUid: a.uid, actorUid: a.uid, requestId, type: "BILL_PAYMENT", paymentId: id, billId, sourceAccountId, paymentMethod, amountMinor: i.amountMinor, currency: i.currency, status: "SETTLED", balanceAfterMinor: bookedMinor, committedAt: settledAt });
-        t.set("ledgerEntries/" + id + "_debit", { transactionId: id, accountId: sourceAccountId, signedMinor: -i.amountMinor, amountMinor: i.amountMinor, direction: "DEBIT", currency: i.currency, postedAt: settledAt });
         t.set("ledgerEntries/" + id + "_clearing", { transactionId: id, accountId: "NIMBUS_BILLING_CLEARING", signedMinor: i.amountMinor, amountMinor: i.amountMinor, direction: "CREDIT", currency: i.currency, postedAt: settledAt });
         t.set("transactionIntents/" + id, { ...i, status: "COMMITTED", committedAt: settledAt });
         t.set("bills/" + billId, { ...bill, status: "PAID", paymentId: id });
@@ -412,6 +472,7 @@ export class Payments {
         ownerUid: a.uid,
         purpose: "BILL_PAYMENT",
         billId,
+        sourceAccountId,
         amountMinor: i.amountMinor,
         currency: i.currency,
         status: "CREATED",
@@ -574,16 +635,22 @@ export class Payments {
             refId: id,
           }, notifEnabled);
         } else if (success && internalTransfer) {
-          const [notifEnabled, dst, senderUser] = await Promise.all([
+          const [notifEnabled, dst, senderUser, srcDebit] = await Promise.all([
             this.bank.notifications.isTransactionEnabled(t, p.ownerUid),
             t.get("accounts/" + p.destinationAccountId),
             t.get("users/" + p.ownerUid),
+            p.sourceAccountId
+              ? this.validateSourceDebit(t, p.ownerUid, p.sourceAccountId, p.amountMinor, p.currency, settledAt)
+              : Promise.resolve(undefined),
           ]);
           check(dst && dst.status === "ACTIVE" && dst.type === "CHECKING" && dst.currency === p.currency, "INVALID_DESTINATION", 409);
           const dstNotifEnabled = await this.bank.notifications.isTransactionEnabled(t, dst.ownerUid);
           const dstAvailable = dst.availableMinor + p.amountMinor;
           const dstBooked = dst.bookedMinor + p.amountMinor;
           check(Number.isSafeInteger(dstAvailable) && Number.isSafeInteger(dstBooked), "AMOUNT_OVERFLOW");
+          const srcBooked = srcDebit
+            ? this.applySourceDebit(t, id, p.sourceAccountId, srcDebit, p.amountMinor, p.currency, settledAt)
+            : null;
           t.set("accounts/" + p.destinationAccountId, {
             ...dst, availableMinor: dstAvailable, bookedMinor: dstBooked, balanceMinor: dstBooked, version: (dst.version ?? 0) + 1,
           });
@@ -591,19 +658,23 @@ export class Payments {
             transactionId: id, accountId: p.destinationAccountId, signedMinor: p.amountMinor,
             amountMinor: p.amountMinor, direction: "CREDIT", currency: p.currency, postedAt: settledAt,
           });
-          t.set("ledgerEntries/" + id + "_clearing", {
-            transactionId: id, accountId: "STRIPE_CLEARING", signedMinor: -p.amountMinor,
-            amountMinor: p.amountMinor, direction: "DEBIT", currency: p.currency, postedAt: settledAt,
-          });
+          if (!srcDebit) {
+            t.set("ledgerEntries/" + id + "_clearing", {
+              transactionId: id, accountId: "STRIPE_CLEARING", signedMinor: -p.amountMinor,
+              amountMinor: p.amountMinor, direction: "DEBIT", currency: p.currency, postedAt: settledAt,
+            });
+          }
           t.set("transactions/" + id, {
             ownerUid: p.ownerUid, actorUid: p.ownerUid, requestId: intent?.requestId ?? id,
-            type: "TRANSFER", paymentMethod: "STRIPE_CARD", sourceId: "STRIPE",
+            type: "TRANSFER", paymentMethod: "STRIPE_CARD",
+            sourceId: p.sourceAccountId ?? "STRIPE",
+            ...(p.sourceAccountId ? { sourceAccountId: p.sourceAccountId } : {}),
             destinationAccountId: p.destinationAccountId, amountMinor: p.amountMinor,
-            currency: p.currency, status: "SETTLED", balanceAfterMinor: null, paymentId: id, committedAt: settledAt,
+            currency: p.currency, status: "SETTLED", balanceAfterMinor: srcBooked, paymentId: id, committedAt: settledAt,
           });
           t.set("transactions/" + id + "_credit", {
             ownerUid: dst.ownerUid, actorUid: p.ownerUid, requestId: intent?.requestId ?? id,
-            type: "TRANSFER_IN", accountId: p.destinationAccountId, sourceAccountId: "STRIPE",
+            type: "TRANSFER_IN", accountId: p.destinationAccountId, sourceAccountId: p.sourceAccountId ?? "STRIPE",
             destinationAccountId: p.destinationAccountId, amountMinor: p.amountMinor,
             currency: p.currency, status: "SETTLED", balanceAfterMinor: dstBooked, paymentId: id, committedAt: settledAt,
           });
@@ -613,7 +684,9 @@ export class Payments {
             ownerUid: p.ownerUid,
             type: "TRANSACTION",
             title: "Chuyển tiền thành công",
-            body: `-${p.amountMinor.toLocaleString("vi-VN")} ₫ từ Thẻ liên kết đến ${p.destinationAccountId}.`,
+            body: srcBooked !== null
+              ? `-${p.amountMinor.toLocaleString("vi-VN")} ₫ qua Thẻ Stripe đến ${p.destinationAccountId}. Số dư mới: ${srcBooked.toLocaleString("vi-VN")} ₫`
+              : `-${p.amountMinor.toLocaleString("vi-VN")} ₫ từ Thẻ liên kết đến ${p.destinationAccountId}.`,
             refId: id,
           }, notifEnabled);
           this.bank.notifications.emit(t, {
@@ -625,22 +698,34 @@ export class Payments {
             refId: id + "_credit",
           }, dstNotifEnabled);
         } else if (success && externalTransfer) {
-          const notifEnabled = await this.bank.notifications.isTransactionEnabled(t, p.ownerUid);
-          t.set("ledgerEntries/" + id + "_clearing", {
-            transactionId: id, accountId: "STRIPE_CLEARING", signedMinor: -p.amountMinor,
-            amountMinor: p.amountMinor, direction: "DEBIT", currency: p.currency, postedAt: settledAt,
-          });
+          const [notifEnabled, srcDebit] = await Promise.all([
+            this.bank.notifications.isTransactionEnabled(t, p.ownerUid),
+            p.sourceAccountId
+              ? this.validateSourceDebit(t, p.ownerUid, p.sourceAccountId, p.amountMinor, p.currency, settledAt)
+              : Promise.resolve(undefined),
+          ]);
+          const srcBooked = srcDebit
+            ? this.applySourceDebit(t, id, p.sourceAccountId, srcDebit, p.amountMinor, p.currency, settledAt)
+            : null;
+          if (!srcDebit) {
+            t.set("ledgerEntries/" + id + "_clearing", {
+              transactionId: id, accountId: "STRIPE_CLEARING", signedMinor: -p.amountMinor,
+              amountMinor: p.amountMinor, direction: "DEBIT", currency: p.currency, postedAt: settledAt,
+            });
+          }
           t.set("ledgerEntries/" + id + "_external", {
             transactionId: id, accountId: p.destinationAccountId, signedMinor: p.amountMinor,
             amountMinor: p.amountMinor, direction: "CREDIT", currency: p.currency, postedAt: settledAt,
           });
           t.set("transactions/" + id, {
             ownerUid: p.ownerUid, actorUid: p.ownerUid, requestId: intent?.requestId ?? id,
-            type: "EXTERNAL_TRANSFER", paymentMethod: "STRIPE_CARD", sourceId: "STRIPE",
+            type: "EXTERNAL_TRANSFER", paymentMethod: "STRIPE_CARD",
+            sourceId: p.sourceAccountId ?? "STRIPE",
+            ...(p.sourceAccountId ? { sourceAccountId: p.sourceAccountId } : {}),
             destinationAccountId: p.destinationAccountId,
             bankCode: p.bankCode, destinationBankName: p.destinationBankName, beneficiaryAccount: p.beneficiaryAccount,
             amountMinor: p.amountMinor, currency: p.currency, status: "SETTLED",
-            balanceAfterMinor: null, paymentId: id, committedAt: settledAt,
+            balanceAfterMinor: srcBooked, paymentId: id, committedAt: settledAt,
           });
           this.bank.audit(t, { uid: p.ownerUid, role: "CUSTOMER", permissions: [] }, "STRIPE_EXTERNAL_TRANSFER_SETTLED", id, intent?.requestId);
           this.bank.notifications.emit(t, {
@@ -648,12 +733,28 @@ export class Payments {
             ownerUid: p.ownerUid,
             type: "TRANSACTION",
             title: "Chuyển tiền liên ngân hàng thành công",
-            body: `-${p.amountMinor.toLocaleString("vi-VN")} ₫ từ Thẻ liên kết đến ${p.destinationBankName ?? p.bankCode} (${p.beneficiaryAccount}).`,
+            body: srcBooked !== null
+              ? `-${p.amountMinor.toLocaleString("vi-VN")} ₫ qua Thẻ Stripe đến ${p.destinationBankName ?? p.bankCode} (${p.beneficiaryAccount}). Số dư mới: ${srcBooked.toLocaleString("vi-VN")} ₫`
+              : `-${p.amountMinor.toLocaleString("vi-VN")} ₫ từ Thẻ liên kết đến ${p.destinationBankName ?? p.bankCode} (${p.beneficiaryAccount}).`,
             refId: id,
           }, notifEnabled);
         } else if (success) {
-          const notifEnabled = await this.bank.notifications.isTransactionEnabled(t, p.ownerUid);
-          await recordBillPayment(t, id, p, intent, settledAt);
+          const [notifEnabled, srcDebit] = await Promise.all([
+            this.bank.notifications.isTransactionEnabled(t, p.ownerUid),
+            p.sourceAccountId
+              ? this.validateSourceDebit(t, p.ownerUid, p.sourceAccountId, p.amountMinor, p.currency, settledAt)
+              : Promise.resolve(undefined),
+          ]);
+          const srcBooked = srcDebit
+            ? this.applySourceDebit(t, id, p.sourceAccountId, srcDebit, p.amountMinor, p.currency, settledAt)
+            : undefined;
+          if (srcDebit) {
+            t.set("ledgerEntries/" + id + "_clearing", {
+              transactionId: id, accountId: "NIMBUS_BILLING_CLEARING", signedMinor: p.amountMinor,
+              amountMinor: p.amountMinor, direction: "CREDIT", currency: p.currency, postedAt: settledAt,
+            });
+          }
+          await recordBillPayment(t, id, p, intent, settledAt, srcBooked);
           t.set("bills/" + p.billId, {
             ...bill,
             status: "PAID",
@@ -671,7 +772,9 @@ export class Payments {
             ownerUid: p.ownerUid,
             type: "TRANSACTION",
             title: "Thanh toán hóa đơn thành công",
-            body: `-${p.amountMinor.toLocaleString("vi-VN")} ₫ cho hóa đơn ${bill?.provider ?? p.billId}.`,
+            body: srcBooked !== undefined
+              ? `-${p.amountMinor.toLocaleString("vi-VN")} ₫ cho hóa đơn ${bill?.provider ?? p.billId}. Số dư mới: ${srcBooked.toLocaleString("vi-VN")} ₫`
+              : `-${p.amountMinor.toLocaleString("vi-VN")} ₫ cho hóa đơn ${bill?.provider ?? p.billId}.`,
             refId: id,
           }, notifEnabled);
         }

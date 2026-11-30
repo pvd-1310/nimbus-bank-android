@@ -16,6 +16,14 @@ async function fixture(provider?: StripeGateway) {
   await store.run(async (t) => {
     t.set("users/alice", { active: true, role: "CUSTOMER" });
     t.set("users/bob", { active: true, role: "CUSTOMER" });
+    t.set("accounts/checking", {
+      ownerUid: actor.uid, type: "CHECKING", currency: "VND", status: "ACTIVE",
+      availableMinor: 200000, bookedMinor: 200000, balanceMinor: 200000,
+    });
+    t.set("accounts/bobChecking", {
+      ownerUid: otherActor.uid, type: "CHECKING", currency: "VND", status: "ACTIVE",
+      availableMinor: 200000, bookedMinor: 200000, balanceMinor: 200000,
+    });
     t.set("bills/demo", { ownerUid: actor.uid, demo: true, orderId: "demo", amountMinor: 50000, currency: "VND", status: "UNPAID" });
     t.set("bills/next", { ownerUid: actor.uid, amountMinor: 20000, currency: "VND", status: "UNPAID" });
     t.set("bills/bob", { ownerUid: otherActor.uid, amountMinor: 20000, currency: "VND", status: "UNPAID" });
@@ -62,10 +70,10 @@ it("settles a demo order once after OTP and a signed sandbox webhook", async () 
   const create = vi.spyOn(stripe.paymentIntents, "create").mockResolvedValue(intent);
   const { api, bank, store, actor } = await fixture(new StripeGateway(stripe, signingSecret));
   const auth = { Authorization: "Bearer valid" };
-  const body = { billId: "demo", requestId: "order" };
+  const body = { billId: "demo", requestId: "order", sourceAccountId: "checking" };
   const prepared = await api.post("/payments/intents").set(auth).send(body).expect(200);
   const id = prepared.body.intentId;
-  const otherBill = { billId: "next", requestId: "next" };
+  const otherBill = { billId: "next", requestId: "next", sourceAccountId: "checking" };
   const otherIntent = await api.post("/payments/intents").set(auth).send(otherBill).expect(200);
   const beforeOtp = await api.post("/payments").set(auth).send(body);
   expect(beforeOtp.body.error).toBe("OTP_REQUIRED");
@@ -115,8 +123,13 @@ it("settles a demo order once after OTP and a signed sandbox webhook", async () 
   await webhook(false).expect(200);
   expect((await webhook(false).expect(200)).body.duplicate).toBe(true);
   expect((await store.run((t) => t.get("bills/demo")))?.status).toBe("PAID");
+  expect(await store.run((t) => t.get("accounts/checking"))).toMatchObject({
+    availableMinor: 150000,
+    bookedMinor: 150000,
+    balanceMinor: 150000,
+  });
   expect(await store.run((t) => t.list("transactions"))).toEqual([
-    expect.objectContaining({ paymentId: id, status: "SETTLED" }),
+    expect.objectContaining({ paymentId: id, status: "SETTLED", sourceAccountId: "checking", balanceAfterMinor: 150000 }),
   ]);
   expect((await store.run((t) => t.get("orders/demo")))?.fulfillmentStatus).toBe("DEMO_FULFILLED");
 });
@@ -137,7 +150,8 @@ it("reuses the owner's Stripe customer, refreshes sessions on retry and isolates
   const { api, bank, actor, otherActor, store } = await fixture(new StripeGateway(stripe, "whsec_dummy"));
   async function authorize(billId: string, owner = actor) {
     const auth = { Authorization: "Bearer " + owner.uid };
-    const body = { billId, requestId: billId };
+    const sourceAccountId = owner.uid === otherActor.uid ? "bobChecking" : "checking";
+    const body = { billId, requestId: billId, sourceAccountId };
     const prepared = await api.post("/payments/intents").set(auth).send(body).expect(200);
     const otp = await bank.security.challenge(owner, prepared.body.intentId);
     await bank.security.verify(owner, prepared.body.intentId, otp.challengeId, otp.code);
@@ -172,7 +186,7 @@ it("retries an older pending Stripe payment with its original parameters", async
   } as Stripe.PaymentIntent);
   const { api, bank, actor, store } = await fixture(new StripeGateway(stripe, "whsec_dummy"));
   const auth = { Authorization: "Bearer valid" };
-  const body = { billId: "demo", requestId: "legacy" };
+  const body = { billId: "demo", requestId: "legacy", sourceAccountId: "checking" };
   const prepared = await api.post("/payments/intents").set(auth).send(body).expect(200);
   const id = prepared.body.intentId;
   await store.run(async (t) => {
@@ -296,15 +310,15 @@ it("settles a bill or utility order via NIMBUS_ACCOUNT without Stripe, enforces 
   expect(await store.run((t) => t.get("bills/next"))).toMatchObject({ status: "UNPAID" });
 });
 
-it("excludes external STRIPE_CARD bill payments from checking account summary totalOutMinor", async () => {
+it("debits the source account and includes STRIPE_CARD bill payments in summary totalOutMinor", async () => {
   const stripe = new Stripe("sk_test_dummy");
   const signingSecret = "whsec_summary_test";
   mockStripeCustomers(stripe);
   const intent = { id: "pi_card_only", client_secret: "pi_card_only_secret", customer: "cus_demo1", livemode: false } as Stripe.PaymentIntent;
   vi.spyOn(stripe.paymentIntents, "create").mockResolvedValue(intent);
-  const { api, bank, actor } = await fixture(new StripeGateway(stripe, signingSecret));
+  const { api, bank, actor, store } = await fixture(new StripeGateway(stripe, signingSecret));
   const auth = { Authorization: "Bearer valid" };
-  const body = { billId: "demo", requestId: "card-summary-1", paymentMethod: "STRIPE_CARD" };
+  const body = { billId: "demo", requestId: "card-summary-1", paymentMethod: "STRIPE_CARD", sourceAccountId: "checking" };
   const prepared = await api.post("/payments/intents").set(auth).send(body).expect(200);
   const otp = await bank.security.challenge(actor, prepared.body.intentId);
   await bank.security.verify(actor, prepared.body.intentId, otp.challengeId, otp.code);
@@ -317,6 +331,43 @@ it("excludes external STRIPE_CARD bill payments from checking account summary to
   const signature = stripe.webhooks.generateTestHeaderString({ payload, secret: signingSecret });
   await api.post("/webhooks/stripe").set("Stripe-Signature", signature).type("json").send(payload).expect(200);
 
+  expect(await store.run((t) => t.get("accounts/checking"))).toMatchObject({ availableMinor: 150000, bookedMinor: 150000 });
   const summary = await api.get("/transactions/summary").set(auth).expect(200);
-  expect(summary.body.totalOutMinor).toBe(0);
+  expect(summary.body.totalOutMinor).toBe(50000);
+});
+
+it("debits the source account and credits the recipient on STRIPE_CARD internal transfer settlement", async () => {
+  const stripe = new Stripe("sk_test_dummy");
+  const signingSecret = "whsec_transfer_test";
+  mockStripeCustomers(stripe);
+  vi.spyOn(stripe.paymentIntents, "create").mockImplementation(async (params) => ({
+    id: "pi_card_xfer",
+    client_secret: "pi_card_xfer_secret",
+    customer: params?.customer ?? null,
+    metadata: params?.metadata,
+    livemode: false,
+  } as Stripe.PaymentIntent));
+  const { api, bank, actor, store } = await fixture(new StripeGateway(stripe, signingSecret));
+  const auth = { Authorization: "Bearer valid" };
+  const prepared = await api.post("/transfers/intents").set(auth).send({
+    requestId: "card-xfer-1",
+    paymentMethod: "STRIPE_CARD",
+    sourceAccountId: "checking",
+    destinationAccountId: "bobChecking",
+    amountMinor: 40000,
+    currency: "VND",
+  }).expect(200);
+  const otp = await bank.security.challenge(actor, prepared.body.intentId);
+  await bank.security.verify(actor, prepared.body.intentId, otp.challengeId, otp.code);
+  await api.post(`/transfers/${prepared.body.intentId}/commit`).set(auth).send({}).expect(200);
+
+  const payload = JSON.stringify({
+    id: "evt_card_xfer", type: "payment_intent.succeeded", livemode: false,
+    data: { object: { id: "pi_card_xfer", amount: 40000, currency: "vnd", livemode: false, metadata: { paymentId: prepared.body.intentId, purpose: "INTERNAL_TRANSFER" } } },
+  });
+  const signature = stripe.webhooks.generateTestHeaderString({ payload, secret: signingSecret });
+  await api.post("/webhooks/stripe").set("Stripe-Signature", signature).type("json").send(payload).expect(200);
+
+  expect(await store.run((t) => t.get("accounts/checking"))).toMatchObject({ availableMinor: 160000, bookedMinor: 160000 });
+  expect(await store.run((t) => t.get("accounts/bobChecking"))).toMatchObject({ availableMinor: 240000, bookedMinor: 240000 });
 });
