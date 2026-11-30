@@ -90,6 +90,7 @@
     <string name="otp_title">Xác thực giao dịch</string>
     <string name="otp_subtitle">Xác thực giao dịch an toàn</string>
     <string name="otp_resend">Gửi lại mã sau</string>
+    <string name="transaction_commit_processing">Đang xử lý giao dịch…</string>
     <string name="transfer_success_title">Chuyển tiền thành công</string>
     <string name="back_to_home">Về trang chủ</string>
     <string name="share_receipt">Chia sẻ biên lai</string>

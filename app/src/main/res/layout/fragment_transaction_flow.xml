@@ -293,6 +293,33 @@
                 app:iconPadding="8dp"
                 app:iconSize="18dp"
                 app:iconTint="@color/white" />
+
+            <LinearLayout
+                android:id="@+id/commit_progress"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:minHeight="54dp"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <ProgressBar
+                    style="?android:attr/progressBarStyleSmall"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:importantForAccessibility="no"
+                    android:indeterminate="true"
+                    android:indeterminateTint="@color/navy" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:accessibilityLiveRegion="polite"
+                    android:text="@string/transaction_commit_processing"
+                    android:textColor="@color/ink"
+                    android:textSize="15sp" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 

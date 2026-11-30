@@ -1201,8 +1201,12 @@ public final class TransactionExecutionFragment extends Fragment {
     }
 
     private void commitInternalTransfer() {
+        binding.btnConfirmSubmit.setVisibility(View.GONE);
+        binding.commitProgress.setVisibility(View.VISIBLE);
         api.post("/transfers/" + intentId + "/commit", "{}").addOnCompleteListener(task -> {
             if (binding == null || !isAdded()) return;
+            binding.commitProgress.setVisibility(View.GONE);
+            binding.btnConfirmSubmit.setVisibility(View.VISIBLE);
             setBusy(false);
             if (otpDialog != null) otpDialog.setBusy(false);
             if (!task.isSuccessful() || task.getResult() == null || task.getResult().statusCode >= 500) {
