@@ -83,7 +83,7 @@ public final class FaceScanDialogFragment extends DialogFragment {
     private static final String ARG_REQUIRED_STABLE_FRAMES = "required_stable_frames";
 
     private static final long ANALYSIS_INTERVAL_MS = 150L;
-    private static final int DEFAULT_REQUIRED_STABLE_FRAMES = 3;
+    private static final int DEFAULT_REQUIRED_STABLE_FRAMES = 13;
     private static final int EKYC_REQUIRED_STABLE_FRAMES = 9;
     private static final int MAX_DIMENSION_PX = 1080;
 
