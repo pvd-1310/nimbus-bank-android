@@ -57,7 +57,7 @@ export function runtime() {
     rateLimits: cfg.rateLimits,
     face,
     faceThresholds: z.record(z.string().regex(/^[A-Z]{3}$/), z.number().int().positive())
-      .parse(JSON.parse(process.env.FACE_THRESHOLDS_MINOR ?? '{"VND":100000000}')),
+      .parse(JSON.parse(process.env.FACE_THRESHOLDS_MINOR ?? '{"VND":10000000}')),
   });
   const s3 =
     process.env.S3_BUCKET && process.env.AWS_REGION

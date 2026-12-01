@@ -52,7 +52,7 @@ export class IntentSecurity {
 
   requiresFace(currency: string, amount: number) {
     return (
-      amount >= (this.bank.options.faceThresholds?.[currency] ?? 100_000_000)
+      amount >= (this.bank.options.faceThresholds?.[currency] ?? 10_000_000)
     );
   }
 
