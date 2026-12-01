@@ -218,7 +218,7 @@ public final class CustomerHomeFragment extends Fragment {
                             || task.getResult().statusCode != 200) return;
                     try {
                         org.json.JSONObject lim = new org.json.JSONObject(task.getResult().body);
-                        long limit = lim.optLong("dailyLimitMinor", 10_000_000L);
+                        long limit = lim.optLong("dailyLimitMinor", 100_000_000L);
                         long used = lim.optLong("dailyUsedMinor", 0L);
                         long remaining = Math.max(0L, limit - used);
                         binding.transactionLimitPill.setText("ⓘ Hạn mức giao dịch · còn "

@@ -210,7 +210,7 @@ public class AccountDetailFragment extends Fragment {
                                     || task.getResult().statusCode != 200) return;
                             try {
                                 JSONObject lim = new JSONObject(task.getResult().body);
-                                long limit = Math.max(1L, lim.optLong("dailyLimitMinor", 10_000_000L));
+                                long limit = Math.max(1L, lim.optLong("dailyLimitMinor", 100_000_000L));
                                 long used = Math.max(0L, lim.optLong("dailyUsedMinor", 0L));
                                 float ratio = Math.min(1f, (float) used / (float) limit);
                                 int pct = Math.round(ratio * 100f);

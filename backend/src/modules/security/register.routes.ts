@@ -97,6 +97,7 @@ export function registerSelfRegistrationRoutes(app: Express, d: AppDependencies)
         t.set("checkingDetails/" + accountId, {
           accountId,
           overdraftPolicy: "NONE",
+          dailyLimitMinor: 100_000_000,
         });
 
       d.bank.audit(t, { uid, role: "CUSTOMER", permissions: [] }, "CUSTOMER_SELF_REGISTER", uid);

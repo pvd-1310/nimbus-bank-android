@@ -24,7 +24,7 @@ export async function provisionCustomer(
   const uid = "customer_" + digest([a.uid, input.requestId]).slice(0, 40),
     accountId = "acct_" + digest(["checking", uid]).slice(0, 24),
     detailsPath = "checkingDetails/" + accountId,
-    checkingDetails = { accountId, overdraftPolicy: "NONE" },
+    checkingDetails = { accountId, overdraftPolicy: "NONE", dailyLimitMinor: 100_000_000 },
     hash = digest(input),
     customerNoKey = input.customerNo
       ? "customerNumberReservations/" + digest(String(input.customerNo).trim().toLowerCase())

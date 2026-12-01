@@ -166,7 +166,7 @@ export class RequestService {
           ? "DEMO_PROVIDER_REJECTED"
         : availableMinor < 0 || bookedMinor < 0 ? "INSUFFICIENT_FUNDS"
         : ![bookedMinor, availableMinor, amountMinor].every(Number.isSafeInteger) ? "AMOUNT_OVERFLOW"
-        : delta < 0 && amountMinor > (policy?.dailyLimitMinor ?? 50_000_000) ? "DAILY_LIMIT_EXCEEDED"
+        : delta < 0 && amountMinor > (policy?.dailyLimitMinor ?? 100_000_000) ? "DAILY_LIMIT_EXCEEDED"
         : null;
       const result = { ...intent, status: failureCode ? "FAILED" : "COMMITTED", failureCode,
         ...(failureCode ? {} : { balanceAfterMinor: bookedMinor }) };

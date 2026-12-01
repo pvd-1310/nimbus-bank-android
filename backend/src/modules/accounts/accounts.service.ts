@@ -29,7 +29,7 @@ export class AccountService {
       await this.bank.authorize(t, a);
       const acc = await this.bank.owned(t, a, id);
       const detail = acc.type === "CHECKING" ? await t.get("checkingDetails/" + acc.id) : null;
-      const dailyLimitMinor = typeof detail?.dailyLimitMinor === "number" ? detail.dailyLimitMinor : 10_000_000;
+      const dailyLimitMinor = typeof detail?.dailyLimitMinor === "number" ? detail.dailyLimitMinor : 100_000_000;
       const monthlyLimitMinor = dailyLimitMinor * 3;
       const cardDailyLimitMinor = typeof detail?.cardDailyLimitMinor === "number" ? detail.cardDailyLimitMinor : 20_000_000;
       const now = new Date(this.bank.now());
