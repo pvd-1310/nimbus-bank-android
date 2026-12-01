@@ -243,9 +243,18 @@
             android:id="@+id/load_more_button"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:backgroundTint="@color/glass_pill"
             android:text="Tải thêm giao dịch"
-            android:visibility="gone" />
+            android:textColor="@color/navy"
+            android:textSize="13.5sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            app:cornerRadius="18dp"
+            app:rippleColor="@color/glass_card_pressed"
+            app:strokeColor="@color/glass_border"
+            app:strokeWidth="1dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/retry_button"
