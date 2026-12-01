@@ -20,6 +20,7 @@ import com.example.final_term.auth.AuthState;
 import com.example.final_term.auth.UserRole;
 import com.example.final_term.core.FinalTermApplication;
 import com.example.final_term.data.BackendApiClient;
+import com.example.final_term.ui.common.TransactionLoadingOverlay;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.text.SimpleDateFormat;
@@ -36,6 +37,7 @@ public final class RatePolicyEditorFragment extends Fragment {
     private final ArrayList<String> rateTypes = new ArrayList<>();
     private final ArrayList<String> rateTypeLabels = new ArrayList<>();
     private BackendApiClient api;
+    private TransactionLoadingOverlay loadingOverlay;
     private long selectedEffectiveFromUtc = -1L;
     private boolean selectedDateIsToday;
 
@@ -44,6 +46,9 @@ public final class RatePolicyEditorFragment extends Fragment {
     }
 
     @Override public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
+        loadingOverlay = new TransactionLoadingOverlay(
+                view.findViewById(R.id.processing_overlay_root),
+                view.findViewById(R.id.rate_policy_content_layer));
         rateTypeSpinner = view.findViewById(R.id.rate_type_spinner);
         rateInput = view.findViewById(R.id.rate_input);
         dateInput = view.findViewById(R.id.date_input);
@@ -98,8 +103,10 @@ public final class RatePolicyEditorFragment extends Fragment {
             JSONObject body = new JSONObject(); body.put("rateType", rateTypes.get(rateTypeSpinner.getSelectedItemPosition()));
             body.put("annualRateBasisPoints", (int) Math.round(percent * 100)); body.put("effectiveFrom", effectiveFrom); body.put("reason", reason);
             status.setText("Đang lưu chính sách…");
+            if (loadingOverlay != null) loadingOverlay.show();
             api.post("/officer/rate-policies", body.toString()).addOnCompleteListener(task -> {
                 if (!isAdded()) return;
+                if (loadingOverlay != null) loadingOverlay.hide();
                 if (task.isSuccessful() && task.getResult() != null && task.getResult().statusCode >= 200 && task.getResult().statusCode < 300) {
                     status.setTextColor(ContextCompat.getColor(requireContext(), R.color.navy));
                     status.setText("Đã lưu chính sách lãi suất.");
@@ -165,4 +172,13 @@ public final class RatePolicyEditorFragment extends Fragment {
     }
 
     private void clearErrors() { rateTypeError.setText(""); rateError.setText(""); dateError.setText(""); reasonError.setText(""); }
+
+    @Override
+    public void onDestroyView() {
+        if (loadingOverlay != null) {
+            loadingOverlay.release();
+            loadingOverlay = null;
+        }
+        super.onDestroyView();
+    }
 }

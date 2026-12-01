@@ -27,6 +27,7 @@ import com.example.final_term.auth.UserRole;
 import com.example.final_term.core.FinalTermApplication;
 import com.example.final_term.data.BackendApiClient;
 import com.example.final_term.databinding.FragmentOfficerFeatureBinding;
+import com.example.final_term.ui.common.TransactionLoadingOverlay;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -37,6 +38,7 @@ import java.util.List;
 
 public final class OfficerFeatureFragment extends Fragment {
     private FragmentOfficerFeatureBinding binding;
+    private TransactionLoadingOverlay loadingOverlay;
     private int ratePolicyLoadGeneration;
     private final List<JSONObject> currentEkycItems = new ArrayList<>();
     private int currentEkycFilter = 0; // 0: all, 1: reviewing, 2: verified
@@ -62,6 +64,9 @@ public final class OfficerFeatureFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         super.onViewCreated(view, state);
+        loadingOverlay = new TransactionLoadingOverlay(
+                binding.processingOverlay.getRoot(),
+                binding.officerFeatureContentLayer);
         FinalTermApplication app = (FinalTermApplication) requireActivity().getApplication();
         app.getAppContainer().getAuthRepository().observeAuthState().observe(getViewLifecycleOwner(), auth -> {
             if (auth == null || auth.getStatus() != AuthState.Status.SIGNED_IN || auth.getUser() == null
@@ -106,9 +111,11 @@ public final class OfficerFeatureFragment extends Fragment {
         binding.filterScroll.setVisibility(View.GONE);
         binding.statusText.setVisibility(View.VISIBLE);
         binding.statusText.setText("Đang tải hồ sơ vay…");
+        showLoadingOverlay();
         api.get("/officer/loans").addOnCompleteListener(task -> {
             if (!isAdded() || binding == null) return;
             requireActivity().runOnUiThread(() -> {
+                hideLoadingOverlay();
                 binding.itemsContainer.removeAllViews();
                 if (!task.isSuccessful() || task.getResult() == null || task.getResult().statusCode != 200) {
                     binding.statusText.setText("Không tải được danh sách hồ sơ vay.");
@@ -205,10 +212,12 @@ public final class OfficerFeatureFragment extends Fragment {
     private void reviewLoanApplication(BackendApiClient api, String id, String decision) {
         try {
             JSONObject body = new JSONObject().put("decision", decision);
+            showLoadingOverlay();
             api.post("/officer/loans/" + android.net.Uri.encode(id) + "/review", body.toString())
                     .addOnCompleteListener(task -> {
                         if (!isAdded() || binding == null) return;
                         requireActivity().runOnUiThread(() -> {
+                            hideLoadingOverlay();
                             if (task.isSuccessful() && task.getResult() != null
                                     && task.getResult().statusCode >= 200 && task.getResult().statusCode < 300) {
                                 android.widget.Toast.makeText(requireContext(),
@@ -356,11 +365,13 @@ public final class OfficerFeatureFragment extends Fragment {
         loading.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink_muted));
         loading.setPadding(20, 40, 20, 20);
         binding.itemsContainer.addView(loading);
+        showLoadingOverlay();
 
         api.get("/officer/ekyc").addOnCompleteListener(task -> {
             if (!isAdded())
                 return;
             requireActivity().runOnUiThread(() -> {
+                hideLoadingOverlay();
                 if (!task.isSuccessful() || task.getResult() == null || task.getResult().statusCode != 200) {
                     showEkycLoadError(api);
                     return;
@@ -721,10 +732,12 @@ public final class OfficerFeatureFragment extends Fragment {
         try {
             JSONObject body = new JSONObject().put("decision", decision);
             if (reason != null && !reason.isEmpty()) body.put("reason", reason);
+            showLoadingOverlay();
             api.post("/officer/ekyc/" + android.net.Uri.encode(requestId) + "/review", body.toString())
                     .addOnCompleteListener(task -> {
                         if (!isAdded() || binding == null) return;
                         requireActivity().runOnUiThread(() -> {
+                            hideLoadingOverlay();
                             if (task.isSuccessful() && task.getResult() != null
                                     && task.getResult().statusCode >= 200 && task.getResult().statusCode < 300) {
                                 String msg = "VERIFIED".equals(decision) ? "Đã duyệt hồ sơ eKYC và kích hoạt tài khoản."
@@ -971,9 +984,11 @@ public final class OfficerFeatureFragment extends Fragment {
             path += "&action=" + action;
         if (cursor != null)
             path += "&cursor=" + android.net.Uri.encode(cursor);
+        showLoadingOverlay();
         api.get(path).addOnCompleteListener(task -> {
             if (binding != current || generation != auditLoadGeneration)
                 return;
+            hideLoadingOverlay();
             current.actionButton.setEnabled(true);
             try {
                 if (!task.isSuccessful() || task.getResult().statusCode != 200)
@@ -1089,9 +1104,11 @@ public final class OfficerFeatureFragment extends Fragment {
         current.statusText.setVisibility(View.VISIBLE);
         current.statusText.setText("Đang tải chính sách lãi suất…");
         current.statusText.setOnClickListener(v -> renderRatePolicies(api));
+        showLoadingOverlay();
         api.get("/officer/rate-policies?limit=100").addOnCompleteListener(task -> {
             if (binding != current || generation != ratePolicyLoadGeneration)
                 return;
+            hideLoadingOverlay();
             try {
                 if (!task.isSuccessful()) {
                     current.statusText.setText("Không thể kết nối để tải chính sách lãi suất. Chạm để thử lại.");
@@ -1167,8 +1184,20 @@ public final class OfficerFeatureFragment extends Fragment {
         binding.actionButton.setVisibility(View.GONE);
     }
 
+    private void showLoadingOverlay() {
+        if (loadingOverlay != null) loadingOverlay.show();
+    }
+
+    private void hideLoadingOverlay() {
+        if (loadingOverlay != null) loadingOverlay.hide();
+    }
+
     @Override
     public void onDestroyView() {
+        if (loadingOverlay != null) {
+            loadingOverlay.release();
+            loadingOverlay = null;
+        }
         super.onDestroyView();
         binding = null;
     }

@@ -28,6 +28,7 @@ import com.example.final_term.data.ExternalBankCatalog;
 import com.example.final_term.databinding.FragmentTransferBinding;
 import com.example.final_term.domain.DomainDtos.OtpVerification;
 import com.example.final_term.ui.common.ThemedDialogBuilder;
+import com.example.final_term.ui.common.TransactionLoadingOverlay;
 import com.example.final_term.ui.transaction.TransactionFlowRequest;
 import com.example.final_term.ui.transaction.TransactionPresentation;
 import com.stripe.android.PaymentConfiguration;
@@ -81,6 +82,7 @@ public final class TransferFragment extends Fragment {
     private boolean completed;
     private CountDownTimer otpTimer;
     private com.example.final_term.ui.transaction.OtpBottomSheetDialog sharedOtp;
+    private TransactionLoadingOverlay loadingOverlay;
     private PaymentSheet paymentSheet;
     private int topupPollsRemaining;
 
@@ -149,6 +151,9 @@ public final class TransferFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         super.onViewCreated(view, state);
         faceCamera.attach();
+        loadingOverlay = new TransactionLoadingOverlay(
+                binding.processingOverlay.getRoot(),
+                binding.transferContentLayer);
         FinalTermApplication app = (FinalTermApplication) requireActivity().getApplication();
         api = app.getAppContainer().getBackendApiClient();
         accountPicker = new TransactionAccountPicker(binding.transactionAccount, binding.amountInput,
@@ -727,6 +732,7 @@ public final class TransferFragment extends Fragment {
     private void recoverCreation() {
         var view = binding;
         setBusy(true);
+        showProcessingOverlay();
         status("Đang tìm yêu cầu cũ theo mã…");
         String recoveryPath = cardTopup() ? "/topup-intents/by-request/"
                 : demoMode() ? "/demo-movements/by-request/" : "/transfers/by-request/";
@@ -748,6 +754,7 @@ public final class TransferFragment extends Fragment {
     private void postIntent() {
         var view = binding;
         setBusy(true);
+        showProcessingOverlay();
         try {
             String endpoint = cardTopup() ? "/topups/intents"
                     : external ? "/external-transfers"
@@ -799,6 +806,7 @@ public final class TransferFragment extends Fragment {
         if (binding == null || intentId == null) return;
         FragmentTransferBinding view = binding;
         setBusy(true);
+        showProcessingOverlay();
         status("Đang xác minh khuôn mặt…");
         api.verifyIntentFace(intentId, image).addOnCompleteListener(task -> {
             if (binding != view) return;
@@ -888,6 +896,7 @@ public final class TransferFragment extends Fragment {
         if (intentId == null || completed) return;
         FragmentTransferBinding view = binding;
         setBusy(true);
+        showProcessingOverlay();
         binding.otpResendTimer.setText("Tạo mã mới");
         binding.otpResendTimer.setOnClickListener(v -> requestOtp());
         status("Đang kiểm tra trạng thái giao dịch…");
@@ -987,6 +996,7 @@ public final class TransferFragment extends Fragment {
         FragmentTransferBinding view = binding;
         commitPending = true;
         setBusy(true);
+        showProcessingOverlay();
         binding.otpInput.setText("");
         binding.demoCode.setText("");
         if (cardTopup()) {
@@ -1221,8 +1231,17 @@ public final class TransferFragment extends Fragment {
         }
     }
 
+    private void showProcessingOverlay() {
+        if (loadingOverlay != null) {
+            loadingOverlay.show();
+        }
+    }
+
     private void setBusy(boolean busy) {
         this.busy = busy;
+        if (!busy && loadingOverlay != null) {
+            loadingOverlay.hide();
+        }
         if (sharedOtp != null) sharedOtp.setBusy(busy);
         updateSubmitButton();
         if (binding != null) renderAuthorization();
@@ -1252,6 +1271,10 @@ public final class TransferFragment extends Fragment {
     @Override
     public void onDestroyView() {
         dismissSharedOtp();
+        if (loadingOverlay != null) {
+            loadingOverlay.release();
+            loadingOverlay = null;
+        }
         if (authorizationSheet != null) { authorizationSheet.close(); authorizationSheet = null; }
         if (otpTimer != null) {
             otpTimer.cancel();

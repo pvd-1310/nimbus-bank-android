@@ -22,6 +22,7 @@ import com.example.final_term.R;
 import com.example.final_term.core.FinalTermApplication;
 import com.example.final_term.data.BackendApiClient;
 import com.example.final_term.databinding.FragmentPersonalInfoBinding;
+import com.example.final_term.ui.common.FullscreenInsets;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -60,6 +61,7 @@ public class PersonalInfoFragment extends Fragment {
         binding.cancelButton.setOnClickListener(v -> navigateBack());
         binding.saveButton.setOnClickListener(v -> saveProfile());
         binding.copyNationalIdButton.setOnClickListener(v -> copyNationalId());
+        FullscreenInsets.hideOnKeyboard(binding.getRoot(), binding.floatingActionBar);
 
         loadProfile();
     }

@@ -24,6 +24,7 @@ import com.example.final_term.auth.AuthState;
 import com.example.final_term.auth.UserRole;
 import com.example.final_term.core.FinalTermApplication;
 import com.example.final_term.databinding.FragmentOfficerCheckingAccountsBinding;
+import com.example.final_term.ui.common.TransactionLoadingOverlay;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 
@@ -38,6 +39,7 @@ public final class OfficerCheckingAccountsFragment extends Fragment {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<JSONObject> accounts = new ArrayList<>();
     private CheckingAccountsAdapter adapter;
+    private TransactionLoadingOverlay loadingOverlay;
     private String nextCursor;
     private String activeQuery = "";
     private boolean hasLoaded;
@@ -61,6 +63,9 @@ public final class OfficerCheckingAccountsFragment extends Fragment {
 
     @Override public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         FinalTermApplication app = (FinalTermApplication) requireActivity().getApplication();
+        loadingOverlay = new TransactionLoadingOverlay(
+                binding.processingOverlay.getRoot(),
+                binding.checkingAccountsContentLayer);
         adapter = new CheckingAccountsAdapter();
         binding.accountsRecycler.setLayoutManager(new LinearLayoutManager(requireContext()));
         binding.accountsRecycler.setAdapter(adapter);
@@ -101,6 +106,7 @@ public final class OfficerCheckingAccountsFragment extends Fragment {
             nextCursor = null;
         }
         loading = true;
+        if (loadingOverlay != null) loadingOverlay.show();
         int requestGeneration = generation;
         binding.statusText.setText("Đang tải tài khoản...");
         String path = "/officer/checking-accounts?limit=50";
@@ -110,6 +116,7 @@ public final class OfficerCheckingAccountsFragment extends Fragment {
         app.getAppContainer().getBackendApiClient().get(path).addOnCompleteListener(task -> {
             if (binding == null || requestGeneration != generation) return;
             loading = false;
+            if (loadingOverlay != null) loadingOverlay.hide();
             try {
                 if (!task.isSuccessful() || task.getResult() == null || task.getResult().statusCode != 200)
                     throw new org.json.JSONException("Unavailable");
@@ -246,6 +253,10 @@ public final class OfficerCheckingAccountsFragment extends Fragment {
 
     @Override public void onDestroyView() {
         handler.removeCallbacksAndMessages(null);
+        if (loadingOverlay != null) {
+            loadingOverlay.release();
+            loadingOverlay = null;
+        }
         binding = null;
         super.onDestroyView();
     }

@@ -1,10 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
     android:background="@drawable/background_gradient">
+
+    <LinearLayout
+        android:id="@+id/officer_feature_content_layer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
     <!-- Header bar -->
     <LinearLayout
@@ -156,4 +161,9 @@
                 app:backgroundTint="@null" />
         </LinearLayout>
     </ScrollView>
-</LinearLayout>
+    </LinearLayout>
+
+    <include
+        android:id="@+id/processing_overlay"
+        layout="@layout/view_transaction_processing_overlay" />
+</FrameLayout>

@@ -29,4 +29,16 @@ public final class FullscreenInsets {
         });
         ViewCompat.requestApplyInsets(content);
     }
+
+    /** Hides a floating bottom action bar while the soft keyboard is open so it never covers focused inputs. */
+    public static void hideOnKeyboard(View root, View target) {
+        if (root == null || target == null) return;
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
+            boolean imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+                    || insets.getInsets(WindowInsetsCompat.Type.ime()).bottom > 0;
+            target.setVisibility(imeVisible ? View.GONE : View.VISIBLE);
+            return insets;
+        });
+        ViewCompat.requestApplyInsets(root);
+    }
 }

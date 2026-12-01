@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/background_gradient"
-    android:fillViewport="true"
-    android:clipToPadding="false">
+    android:background="@drawable/background_gradient">
+
+    <ScrollView
+        android:id="@+id/rate_policy_content_layer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:clipToPadding="false">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -260,4 +265,9 @@
             android:textColor="@color/white"
             android:background="@drawable/navy_button_pill" />
     </LinearLayout>
-</ScrollView>
+    </ScrollView>
+
+    <include
+        android:id="@+id/processing_overlay"
+        layout="@layout/view_transaction_processing_overlay" />
+</FrameLayout>

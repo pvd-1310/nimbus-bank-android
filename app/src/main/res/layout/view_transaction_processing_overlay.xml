@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/processing_overlay_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#4D0F172A"
+    android:clickable="true"
+    android:contentDescription="Đang xử lý"
+    android:elevation="24dp"
+    android:focusable="true"
+    android:importantForAccessibility="yes"
+    android:visibility="gone">
+
+    <FrameLayout
+        android:id="@+id/processing_overlay_card"
+        android:layout_width="92dp"
+        android:layout_height="92dp"
+        android:layout_gravity="center">
+
+        <View
+            android:id="@+id/processing_overlay_halo"
+            android:layout_width="84dp"
+            android:layout_height="84dp"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_processing_halo"
+            android:importantForAccessibility="no" />
+
+        <com.google.android.material.progressindicator.CircularProgressIndicator
+            android:id="@+id/processing_overlay_spinner"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:indeterminate="true"
+            app:indicatorColor="@color/navy"
+            app:indicatorSize="64dp"
+            app:trackColor="@color/bg_fog"
+            app:trackCornerRadius="4dp"
+            app:trackThickness="4dp" />
+
+        <ImageView
+            android:layout_width="34dp"
+            android:layout_height="21dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_nimbus_logo" />
+    </FrameLayout>
+</FrameLayout>

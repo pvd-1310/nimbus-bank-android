@@ -18,7 +18,9 @@ import com.example.final_term.auth.AuthState;
 import com.example.final_term.auth.UserRole;
 import com.example.final_term.core.FinalTermApplication;
 import com.example.final_term.databinding.FragmentOfficerCustomerFormBinding;
+import com.example.final_term.ui.common.FullscreenInsets;
 import com.example.final_term.ui.common.ThemedDialogBuilder;
+import com.example.final_term.ui.common.TransactionLoadingOverlay;
 import com.google.android.material.datepicker.MaterialDatePicker;
 import com.google.android.material.textfield.TextInputEditText;
 
@@ -44,6 +46,7 @@ public final class OfficerCustomerFormFragment extends Fragment {
     private JSONObject original = new JSONObject();
     private boolean submitting;
     private boolean started;
+    private TransactionLoadingOverlay loadingOverlay;
 
     @Nullable
     @Override
@@ -56,6 +59,9 @@ public final class OfficerCustomerFormFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         app = (FinalTermApplication) requireActivity().getApplication();
+        loadingOverlay = new TransactionLoadingOverlay(
+                binding.processingOverlay.getRoot(),
+                binding.customerFormContentLayer);
         Bundle args = getArguments();
         editing = args != null && "edit".equals(args.getString("mode", "create"));
         customerId = args == null ? "" : args.getString("customerId", "");
@@ -63,6 +69,7 @@ public final class OfficerCustomerFormFragment extends Fragment {
 
         binding.backButton.setOnClickListener(v -> Navigation.findNavController(v).navigateUp());
         binding.cancelButton.setOnClickListener(v -> Navigation.findNavController(v).navigateUp());
+        FullscreenInsets.hideOnKeyboard(binding.getRoot(), binding.floatingActionBar);
         binding.formTitle.setText(editing ? "Điều chỉnh thông tin" : "Mở hồ sơ khách hàng mới");
         binding.formIntro.setText(editing
                 ? "Thông tin chủ tài khoản thanh toán"
@@ -155,9 +162,11 @@ public final class OfficerCustomerFormFragment extends Fragment {
         binding.loadProgress.setVisibility(View.VISIBLE);
         binding.retryButton.setVisibility(View.GONE);
         binding.statusText.setText("Đang tải thông tin khách hàng...");
+        if (loadingOverlay != null) loadingOverlay.show();
         String path = "/officer/customers/" + Uri.encode(customerId);
         app.getAppContainer().getBackendApiClient().get(path).addOnCompleteListener(task -> {
             if (binding == null) return;
+            if (loadingOverlay != null) loadingOverlay.hide();
             try {
                 if (!task.isSuccessful() || task.getResult() == null) {
                     showLoadError("Không kết nối được máy chủ. Kiểm tra mạng rồi thử tải lại.");
@@ -417,6 +426,10 @@ public final class OfficerCustomerFormFragment extends Fragment {
 
     private void setSubmitting(boolean value) {
         submitting = value;
+        if (loadingOverlay != null) {
+            if (value) loadingOverlay.show();
+            else loadingOverlay.hide();
+        }
         if (binding == null) return;
         binding.savingProgress.setVisibility(value ? View.VISIBLE : View.GONE);
         binding.submitButton.setEnabled(!value);
@@ -469,6 +482,10 @@ public final class OfficerCustomerFormFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        if (loadingOverlay != null) {
+            loadingOverlay.release();
+            loadingOverlay = null;
+        }
         binding = null;
         super.onDestroyView();
     }

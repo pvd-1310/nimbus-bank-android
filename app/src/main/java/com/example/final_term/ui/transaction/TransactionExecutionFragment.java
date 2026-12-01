@@ -41,6 +41,7 @@ import com.example.final_term.databinding.ItemThemedDialogChoiceBinding;
 import com.example.final_term.databinding.ViewTransactionAccountBinding;
 import com.example.final_term.domain.DomainDtos.OtpVerification;
 import com.example.final_term.ui.common.AccountSourcePresentation;
+import com.example.final_term.ui.common.TransactionLoadingOverlay;
 import com.example.final_term.ui.ekyc.FaceCamera;
 import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
@@ -124,6 +125,7 @@ public final class TransactionExecutionFragment extends Fragment {
     private int stripePollsRemaining;
     private OtpBottomSheetDialog otpDialog;
     private CountDownTimer otpTimer;
+    private TransactionLoadingOverlay loadingOverlay;
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -208,6 +210,9 @@ public final class TransactionExecutionFragment extends Fragment {
         }
 
         faceCamera.attach();
+        loadingOverlay = new TransactionLoadingOverlay(
+                binding.processingOverlay.getRoot(),
+                binding.transactionContentLayer);
         FinalTermApplication app = (FinalTermApplication) requireActivity().getApplication();
         api = app.getAppContainer().getBackendApiClient();
         readRepository = app.getAppContainer().getReadRepository();
@@ -238,12 +243,6 @@ public final class TransactionExecutionFragment extends Fragment {
         sourceDropdownButton.setCompoundDrawablesRelativeWithIntrinsicBounds(
                 0, 0, R.drawable.ic_payment_source_dropdown, 0);
         sourceDropdownButton.setOnClickListener(v -> showPaymentSourceMenu());
-        binding.btnFaceStepUp.setOnClickListener(v -> {
-            if (busy) return;
-            setBusy(true);
-            faceCamera.open();
-        });
-        binding.btnPendingAction.setOnClickListener(v -> resumePendingTransaction());
         binding.btnReceiptRetry.setOnClickListener(v -> resumePendingTransaction());
         binding.successCloseButton.setOnClickListener(v -> navigateHome());
         binding.btnSuccessHome.setOnClickListener(v -> navigateHome());
@@ -287,9 +286,6 @@ public final class TransactionExecutionFragment extends Fragment {
         binding.paymentSource.getRoot().setVisibility(showPaymentSource ? View.VISIBLE : View.GONE);
         if (showPaymentSource) renderPaymentSource();
 
-        boolean showFace = faceRequired && !faceVerified && !commitPending && !completed;
-        binding.faceStepUpCard.setVisibility(showFace ? View.VISIBLE : View.GONE);
-        binding.pendingStatusCard.setVisibility(commitPending && !completed ? View.VISIBLE : View.GONE);
         updateConfirmButtonState();
     }
 
@@ -739,6 +735,7 @@ public final class TransactionExecutionFragment extends Fragment {
     private void createOrRecoverOrder() {
         if (busy || request == null) return;
         setBusy(true);
+        showProcessingOverlay();
         boolean recovering = orderRequestId != null;
         if (!recovering) {
             orderRequestId = UUID.randomUUID().toString();
@@ -803,6 +800,7 @@ public final class TransactionExecutionFragment extends Fragment {
     private void createOrRecoverIntent() {
         if (busy || request == null) return;
         setBusy(true);
+        showProcessingOverlay();
         boolean recovering = requestId != null;
         if (!recovering) {
             requestId = UUID.randomUUID().toString();
@@ -959,6 +957,7 @@ public final class TransactionExecutionFragment extends Fragment {
     private void inspectIntent(boolean promptOtpIfReady) {
         if (intentId == null || completed || binding == null) return;
         setBusy(true);
+        if (promptOtpIfReady) showProcessingOverlay();
         api.get("/intents/" + intentId).addOnCompleteListener(task -> {
             if (binding == null || !isAdded()) return;
             setBusy(false);
@@ -1065,6 +1064,7 @@ public final class TransactionExecutionFragment extends Fragment {
     private void verifyFace(byte[] image) {
         if (binding == null || !isAdded() || intentId == null) return;
         setBusy(true);
+        showProcessingOverlay();
         api.verifyIntentFace(intentId, image).addOnCompleteListener(task -> {
             if (binding == null || !isAdded()) return;
             setBusy(false);
@@ -1200,6 +1200,7 @@ public final class TransactionExecutionFragment extends Fragment {
         rememberPending();
         commitPending = true;
         setBusy(true);
+        showProcessingOverlay();
         switch (request.kind) {
             case SAVINGS_DEPOSIT:
             case SAVINGS_WITHDRAWAL:
@@ -1499,7 +1500,6 @@ public final class TransactionExecutionFragment extends Fragment {
                     responseJson.getString("customerId"),
                     responseJson.getString("customerSessionClientSecret")));
         }
-        showPendingCard("Đang mở cổng thanh toán thẻ…");
         paymentSheet.presentWithPaymentIntent(clientSecret, configuration.build());
     }
 
@@ -1644,8 +1644,7 @@ public final class TransactionExecutionFragment extends Fragment {
 
     private void showPendingCard(@NonNull String message) {
         if (binding == null) return;
-        binding.pendingStatusCard.setVisibility(View.VISIBLE);
-        binding.pendingStatusText.setText(message);
+        showToast(message);
         updateConfirmButtonState();
     }
 
@@ -1743,15 +1742,24 @@ public final class TransactionExecutionFragment extends Fragment {
         storedPendingCommit = false;
     }
 
+    private void showProcessingOverlay() {
+        if (loadingOverlay != null) {
+            loadingOverlay.show();
+        }
+    }
+
     private void setBusy(boolean busy) {
         this.busy = busy;
+        if (!busy && loadingOverlay != null) {
+            loadingOverlay.hide();
+        }
         updateConfirmButtonState();
     }
 
     private void updateConfirmButtonState() {
         if (binding == null) return;
         boolean enabled = !busy && !completed;
-        String buttonText = "Xác nhận";
+        String buttonText = commitPending ? "Kiểm tra trạng thái" : "Xác nhận";
         boolean canChangeSource = canChangePaymentSource();
         if (!canChangeSource) dismissPaymentSourceMenu();
         binding.paymentSource.changeAccount.setEnabled(canChangeSource);
@@ -1767,8 +1775,6 @@ public final class TransactionExecutionFragment extends Fragment {
         }
         binding.btnConfirmSubmit.setText(buttonText);
         binding.btnConfirmSubmit.setEnabled(enabled);
-        binding.btnFaceStepUp.setEnabled(!busy && !completed);
-        binding.btnPendingAction.setEnabled(!busy && !completed);
     }
 
     private void cancelOtpTimer() {
@@ -1851,6 +1857,10 @@ public final class TransactionExecutionFragment extends Fragment {
         cancelOtpTimer();
         dismissOtpDialog();
         dismissPaymentSourceMenu();
+        if (loadingOverlay != null) {
+            loadingOverlay.release();
+            loadingOverlay = null;
+        }
         handler.removeCallbacksAndMessages(null);
         binding = null;
         accountsLoading = false;

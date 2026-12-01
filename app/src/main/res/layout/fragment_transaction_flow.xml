@@ -6,6 +6,11 @@
     android:layout_height="match_parent"
     android:background="@drawable/background_gradient">
 
+    <FrameLayout
+        android:id="@+id/transaction_content_layer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
     <!-- Subtle Frosted Glow Orbs -->
     <View
         android:layout_width="192dp"
@@ -195,73 +200,6 @@
                     android:background="@drawable/glass_panel_card"
                     android:orientation="vertical"
                     android:padding="16dp" />
-
-                <!-- Optional Face Step-Up Card -->
-                <LinearLayout
-                    android:id="@+id/face_step_up_card"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/glass_panel_card"
-                    android:orientation="vertical"
-                    android:padding="16dp"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Giao dịch cần xác minh khuôn mặt trước khi tiếp tục xác thực OTP."
-                        android:textColor="@color/ink"
-                        android:textSize="13sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btn_face_step_up"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:layout_marginTop="10dp"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
-                        android:text="Xác minh khuôn mặt"
-                        android:textAllCaps="false"
-                        android:textColor="@color/white"
-                        android:textSize="14sp"
-                        app:backgroundTint="@color/navy"
-                        app:cornerRadius="16dp" />
-                </LinearLayout>
-
-                <!-- Optional Pending Recovery Card -->
-                <LinearLayout
-                    android:id="@+id/pending_status_card"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/glass_panel_card"
-                    android:orientation="vertical"
-                    android:padding="16dp"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:id="@+id/pending_status_text"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:textColor="@color/ink"
-                        android:textSize="13sp"
-                        tools:text="Giao dịch đang chờ hoàn tất thanh toán hoặc đối soát." />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btn_pending_action"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:layout_marginTop="10dp"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
-                        android:text="Kiểm tra trạng thái"
-                        android:textAllCaps="false"
-                        android:textColor="@color/white"
-                        android:textSize="14sp"
-                        app:backgroundTint="@color/navy"
-                        app:cornerRadius="16dp" />
-                </LinearLayout>
             </LinearLayout>
         </ScrollView>
 
@@ -574,4 +512,9 @@
                 app:cornerRadius="999dp" />
         </LinearLayout>
     </LinearLayout>
+    </FrameLayout>
+
+    <include
+        android:id="@+id/processing_overlay"
+        layout="@layout/view_transaction_processing_overlay" />
 </FrameLayout>

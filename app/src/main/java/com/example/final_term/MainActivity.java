@@ -3,8 +3,10 @@ package com.example.final_term;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -40,6 +42,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean askedNotificationPermission;
     private boolean pendingOpenNotifications;
     private String observedNotifUid;
+    private boolean keyboardVisible;
     private LiveData<ReadModelResult<List<ReadModels.NotificationSummary>>> notificationsLiveData;
     private final Observer<ReadModelResult<List<ReadModels.NotificationSummary>>> notificationsObserver = result -> {
         if (result != null && result.getData() != null) {
@@ -58,7 +61,25 @@ public class MainActivity extends AppCompatActivity {
         ViewCompat.setOnApplyWindowInsetsListener(binding.main, (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
                     | WindowInsetsCompat.Type.displayCutout());
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
+            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+            boolean imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime()) || ime.bottom > 0;
+            v.setPadding(systemBars.left, systemBars.top, systemBars.right,
+                    Math.max(systemBars.bottom, ime.bottom));
+            if (imeVisible != keyboardVisible) {
+                keyboardVisible = imeVisible;
+                if (navController != null && navController.getCurrentDestination() != null) {
+                    syncBottomNavigation(navController.getCurrentDestination().getId());
+                }
+            }
+            if (imeVisible) {
+                v.post(() -> {
+                    View focused = getCurrentFocus();
+                    if (focused != null) {
+                        focused.requestRectangleOnScreen(
+                                new Rect(0, 0, focused.getWidth(), focused.getHeight()), false);
+                    }
+                });
+            }
             return insets;
         });
 
@@ -176,7 +197,8 @@ public class MainActivity extends AppCompatActivity {
         if (binding == null || navController == null) return;
         boolean onboarding = latestAuthState != null && latestAuthState.getUser() != null
                 && latestAuthState.getUser().isOnboarding();
-        boolean show = destination != R.id.login && destination != R.id.resetPassword
+        boolean show = !keyboardVisible
+                && destination != R.id.login && destination != R.id.resetPassword
                 && destination != R.id.register
                 && destination != R.id.branchLocator
                 && destination != R.id.officerCustomerForm && destination != R.id.transactionFlow
