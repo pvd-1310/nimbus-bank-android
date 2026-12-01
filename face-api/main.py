@@ -99,7 +99,8 @@ def extract(analysis: FaceAnalysis, data: bytes, mime: str):
     gray = cv2.cvtColor(image[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
     if not 25 <= gray.mean() <= 240:
         raise HTTPException(422, "FACE_EXPOSURE")
-    if cv2.Laplacian(gray, cv2.CV_64F).var() < 15:
+    min_laplacian = float(os.getenv("FACE_MIN_LAPLACIAN", "5"))
+    if cv2.Laplacian(gray, cv2.CV_64F).var() < min_laplacian:
         raise HTTPException(422, "FACE_BLURRY")
     vector = face.normed_embedding
     if vector is None or vector.shape != (512,) or not np.isfinite(vector).all():
