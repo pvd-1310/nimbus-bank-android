@@ -88,18 +88,18 @@ def extract(analysis: FaceAnalysis, data: bytes, mime: str):
     face = faces[0]
     x1, y1, x2, y2 = face.bbox.astype(int)
     height, width = image.shape[:2]
-    if face.det_score < 0.65:
+    if face.det_score < 0.5:
         raise HTTPException(422, "FACE_DETECTION_UNCERTAIN")
-    if min(x2 - x1, y2 - y1) < 90:
+    if min(x2 - x1, y2 - y1) < 64:
         raise HTTPException(422, "FACE_TOO_SMALL")
     if x1 < 0 or y1 < 0 or x2 > width or y2 > height:
         raise HTTPException(422, "FACE_CROPPED")
     if face.kps is None or not np.isfinite(face.kps).all():
         raise HTTPException(422, "FACE_LANDMARKS_INVALID")
     gray = cv2.cvtColor(image[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
-    if not 35 <= gray.mean() <= 225:
+    if not 25 <= gray.mean() <= 240:
         raise HTTPException(422, "FACE_EXPOSURE")
-    if cv2.Laplacian(gray, cv2.CV_64F).var() < 40:
+    if cv2.Laplacian(gray, cv2.CV_64F).var() < 15:
         raise HTTPException(422, "FACE_BLURRY")
     vector = face.normed_embedding
     if vector is None or vector.shape != (512,) or not np.isfinite(vector).all():
@@ -133,7 +133,7 @@ async def embedding(request: Request):
         pending = asyncio.create_task(asyncio.to_thread(extract, state.analysis, data, mime))
         return {
             "model": MODEL, "version": state.version,
-            "embedding": await asyncio.wait_for(asyncio.shield(pending), 6),
+            "embedding": await asyncio.wait_for(asyncio.shield(pending), 10),
         }
     except TimeoutError:
         raise HTTPException(503, "FACE_TIMEOUT") from None

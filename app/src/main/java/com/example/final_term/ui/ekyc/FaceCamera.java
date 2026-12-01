@@ -10,9 +10,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
-/** Shared in-app CameraX selfie capture used by transfer, top-up and face login flows. */
+/** Shared auto-scanning front camera selfie capture used by transfer, top-up and payment flows. */
 public final class FaceCamera {
-    private static final String TAG = "camerax-selfie";
+    private static final String TAG = FaceScanDialogFragment.TAG;
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private final Fragment fragment;
     private final Consumer<byte[]> captured;
@@ -25,12 +25,30 @@ public final class FaceCamera {
     public void attach() {
         if (!fragment.isAdded()) return;
         fragment.getParentFragmentManager().setFragmentResultListener(InAppCameraDialogFragment.RESULT_KEY, fragment,
-                (key, result) -> { String path = result.getString("path"); if (path == null) return; IO.execute(() -> { try { byte[] bytes = Files.readAllBytes(new File(path).toPath()); new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> captured.accept(bytes)); } catch (IOException e) { failed.accept("Không đọc được ảnh. Vui lòng chụp lại."); } finally { new File(path).delete(); } }); });
+                (key, result) -> {
+                    String path = result.getString(FaceScanDialogFragment.RESULT_PATH);
+                    if (path == null) {
+                        String error = result.getString(FaceScanDialogFragment.RESULT_ERROR);
+                        if (error != null && !error.isEmpty()) failed.accept(error);
+                        return;
+                    }
+                    IO.execute(() -> {
+                        try {
+                            byte[] bytes = Files.readAllBytes(new File(path).toPath());
+                            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> captured.accept(bytes));
+                        } catch (IOException e) {
+                            new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
+                                    failed.accept("Không đọc được ảnh. Vui lòng quét lại."));
+                        } finally {
+                            new File(path).delete();
+                        }
+                    });
+                });
     }
     public void open() {
         if (!fragment.isAdded()) return;
         if (fragment.getParentFragmentManager().findFragmentByTag(TAG) != null) return;
-        InAppCameraDialogFragment.newInstance(2, false, false).show(fragment.getParentFragmentManager(), TAG);
+        FaceScanDialogFragment.newForTransactionStepUp().show(fragment.getParentFragmentManager(), TAG);
     }
     public void restore(@Nullable Bundle state) { }
     public void save(Bundle state) { }

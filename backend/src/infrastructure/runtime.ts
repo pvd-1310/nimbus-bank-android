@@ -30,8 +30,8 @@ function faceProvider() {
   const key = process.env.FACE_TEMPLATE_KEY_HEX;
   if (!url || !key) return undefined;
   check(/^[0-9a-f]{64}$/i.test(key), "INVALID_FACE_TEMPLATE_KEY");
-  const similarity = z.coerce.number().gt(0).lt(1).parse(process.env.FACE_SIMILARITY ?? "0.55");
-  const margin = z.coerce.number().gt(0).lt(similarity).parse(process.env.FACE_MIN_MARGIN ?? "0.08");
+  const similarity = z.coerce.number().gt(0).lt(1).parse(process.env.FACE_SIMILARITY ?? "0.45");
+  const margin = z.coerce.number().gt(0).lt(similarity).parse(process.env.FACE_MIN_MARGIN ?? "0.05");
   const days = z.coerce.number().int().min(1).max(3650).parse(process.env.FACE_RETENTION_DAYS ?? "365");
   return new FaceService(url.replace(/\/+$/, ""), Buffer.from(key, "hex"), similarity, margin, days * 86_400_000);
 }

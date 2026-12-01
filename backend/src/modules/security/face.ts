@@ -78,7 +78,7 @@ export class FaceService {
         method: "POST",
         headers: { "Content-Type": mime },
         body: new Uint8Array(image),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(12000),
         redirect: "error",
       }).catch(() => null);
       check(res, "FACE_SETUP_REQUIRED", 503);

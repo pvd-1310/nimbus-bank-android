@@ -83,8 +83,8 @@ public final class FaceScanDialogFragment extends DialogFragment {
     private static final String ARG_REQUIRED_STABLE_FRAMES = "required_stable_frames";
 
     private static final long ANALYSIS_INTERVAL_MS = 150L;
-    private static final int DEFAULT_REQUIRED_STABLE_FRAMES = 13;
-    private static final int EKYC_REQUIRED_STABLE_FRAMES = 9;
+    private static final int DEFAULT_REQUIRED_STABLE_FRAMES = 8;
+    private static final int EKYC_REQUIRED_STABLE_FRAMES = 5;
     private static final int MAX_DIMENSION_PX = 1080;
 
     private DialogFaceScanBinding binding;
@@ -133,6 +133,17 @@ public final class FaceScanDialogFragment extends DialogFragment {
         args.putBoolean(ARG_ALLOW_GALLERY, false);
         args.putString(ARG_DISMISS_ERROR, "Đã hủy chụp ảnh.");
         args.putInt(ARG_SLOT, 2);
+        args.putInt(ARG_REQUIRED_STABLE_FRAMES, EKYC_REQUIRED_STABLE_FRAMES);
+        fragment.setArguments(args);
+        return fragment;
+    }
+
+    public static FaceScanDialogFragment newForTransactionStepUp() {
+        FaceScanDialogFragment fragment = new FaceScanDialogFragment();
+        Bundle args = new Bundle();
+        args.putString(ARG_TITLE, "Xác thực khuôn mặt");
+        args.putString(ARG_RESULT_KEY, InAppCameraDialogFragment.RESULT_KEY);
+        args.putBoolean(ARG_ALLOW_GALLERY, false);
         args.putInt(ARG_REQUIRED_STABLE_FRAMES, EKYC_REQUIRED_STABLE_FRAMES);
         fragment.setArguments(args);
         return fragment;
@@ -367,13 +378,13 @@ public final class FaceScanDialogFragment extends DialogFragment {
         }
 
         double luma = estimateAverageLuma(imageProxy);
-        if (luma < 42.0) {
+        if (luma < 30.0) {
             stableFrames = 0;
             updateScanUi(false, 0, "Ánh sáng hơi yếu, hãy hướng mặt ra chỗ sáng", false);
             imageProxy.close();
             return;
         }
-        if (luma > 235.0) {
+        if (luma > 245.0) {
             stableFrames = 0;
             updateScanUi(false, 0, "Ánh sáng quá chói, tránh nguồn sáng phía sau", true);
             imageProxy.close();
@@ -413,7 +424,7 @@ public final class FaceScanDialogFragment extends DialogFragment {
         float heightRatio = box.height() / (float) Math.max(1, uprightH);
         float minRatio = Math.min(widthRatio, heightRatio);
 
-        if (minRatio < 0.24f) {
+        if (minRatio < 0.18f) {
             stableFrames = 0;
             updateScanUi(true, 15, "Đưa khuôn mặt lại gần camera hơn chút", false);
             return;
@@ -431,13 +442,13 @@ public final class FaceScanDialogFragment extends DialogFragment {
 
         float cx = box.exactCenterX() / (float) Math.max(1, uprightW);
         float cy = box.exactCenterY() / (float) Math.max(1, uprightH);
-        if (cx < 0.25f || cx > 0.75f || cy < 0.22f || cy > 0.78f) {
+        if (cx < 0.20f || cx > 0.80f || cy < 0.18f || cy > 0.82f) {
             stableFrames = 0;
             updateScanUi(true, 25, "Căn khuôn mặt vào chính giữa vòng tròn", false);
             return;
         }
 
-        if (Math.abs(face.getHeadEulerAngleY()) > 18f || Math.abs(face.getHeadEulerAngleZ()) > 18f) {
+        if (Math.abs(face.getHeadEulerAngleY()) > 24f || Math.abs(face.getHeadEulerAngleZ()) > 24f) {
             stableFrames = 0;
             updateScanUi(true, 30, "Vui lòng nhìn thẳng vào camera", false);
             return;

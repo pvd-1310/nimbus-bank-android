@@ -955,9 +955,11 @@ public final class TransferFragment extends Fragment {
                     forgetPending();
                     status("Giao dịch chưa hoàn tất. Quay lại để kiểm tra thông tin và thử lại.");
                 } else if ("VERIFIED".equals(challenge)) {
-                    status("Chụp lại khuôn mặt để tiếp tục giao dịch đã xác nhận bằng mã.");
+                    status("Quét khuôn mặt để tiếp tục giao dịch đã xác nhận bằng mã.");
+                    faceCamera.open();
                 } else if (faceRequired && !faceVerified) {
-                    status("Giao dịch vượt hạn mức. Vui lòng chụp lại khuôn mặt để tiếp tục.");
+                    status("Giao dịch vượt hạn mức. Vui lòng quét khuôn mặt để tiếp tục.");
+                    faceCamera.open();
                 } else if ("REQUIRED".equals(challenge)) {
                     requestOtp();
                 } else if ("EXPIRED".equals(challenge)) {
@@ -1031,6 +1033,9 @@ public final class TransferFragment extends Fragment {
             }
             renderAuthorization();
             status(errorMessage(response, "Không thể hoàn tất giao dịch"));
+            if ("FACE_REQUIRED".equals(errorCode(response))) {
+                faceCamera.open();
+            }
         });
     }
 

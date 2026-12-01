@@ -857,6 +857,7 @@ public final class TransactionExecutionFragment extends Fragment {
                         renderConfirmationStep();
                         if (faceRequired && !faceVerified) {
                             showToast("Giao dịch cần xác minh khuôn mặt trước khi nhập OTP.");
+                            faceCamera.open();
                         } else {
                             openOtpAndRequestCode();
                         }
@@ -1013,6 +1014,9 @@ public final class TransactionExecutionFragment extends Fragment {
 
                 if (faceRequired && !faceVerified) {
                     showToast("Giao dịch cần xác minh khuôn mặt trước khi nhập OTP.");
+                    if (promptOtpIfReady) {
+                        faceCamera.open();
+                    }
                     return;
                 }
 
@@ -1623,6 +1627,9 @@ public final class TransactionExecutionFragment extends Fragment {
         dismissOtpDialog();
         renderConfirmationStep();
         showToast(errorMessage(response, fallback));
+        if ("FACE_REQUIRED".equals(code)) {
+            faceCamera.open();
+        }
     }
 
     private void finishTransaction() {
