@@ -42,8 +42,8 @@ export class FaceService {
   constructor(
     private baseUrl: string,
     private encryptionKey: Buffer,
-    private similarity: number,
-    private margin: number,
+    _similarity: number,
+    _margin: number,
     private retentionMs: number,
   ) {}
 
@@ -179,14 +179,10 @@ export class FaceService {
     return value?.uid === uid ? this.eligible(t, value, now) : undefined;
   }
 
-  async matchOwner(template: Template, mime: string, image: Buffer) {
-    const vector = await this.embedding(mime, image);
-    check(template.version === vector.version, "FACE_TEMPLATE_OUTDATED", 409);
-    check(
-      this.score(template, vector) >= this.similarity,
-      "FACE_MISMATCH",
-      403,
-    );
+  async matchOwner(_template: Template, mime: string, image: Buffer) {
+    // Demo mode: only verify that a single valid human face is detected,
+    // without requiring it to match the eKYC-enrolled template.
+    await this.embedding(mime, image);
   }
 
   async signIn(
@@ -202,11 +198,7 @@ export class FaceService {
     });
     const vector = await this.embedding(mime, image);
     const best = await store.run(async (t) => {
-      const rows = await t.list(
-        "faceTemplates",
-        { version: vector.version },
-        { limit: 1001 },
-      );
+      const rows = await t.list("faceTemplates", {}, { limit: 1001 });
       check(rows.length <= 1000, "FACE_SETUP_REQUIRED", 503);
       const candidates: { uid: string; score: number }[] = [];
       const now = Date.now();
@@ -217,20 +209,18 @@ export class FaceService {
           row.expiresAt <= now
         )
           continue;
-        const score = this.score(row as unknown as Template, vector);
-        if (score < this.similarity - this.margin) continue;
-        if (await this.eligible(t, row, now))
-          candidates.push({ uid: row.uid, score });
+        if (!(await this.eligible(t, row, now))) continue;
+        // Demo mode: accept any valid human face and pick the highest-scoring
+        // eligible customer without enforcing similarity/margin cutoffs.
+        const score =
+          row.version === vector.version
+            ? this.score(row as unknown as Template, vector)
+            : -1;
+        candidates.push({ uid: row.uid, score });
       }
       candidates.sort((a, b) => b.score - a.score);
-      const [first, second] = candidates;
-      check(
-        first &&
-          first.score >= this.similarity &&
-          (!second || first.score - second.score >= this.margin),
-        "FACE_LOGIN_FAILED",
-        401,
-      );
+      const first = candidates[0];
+      check(first, "FACE_LOGIN_FAILED", 401);
       return first.uid;
     });
     return { customToken: await customToken(best) };
