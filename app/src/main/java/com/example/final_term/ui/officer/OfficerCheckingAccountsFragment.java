@@ -4,10 +4,13 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
+import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -178,18 +181,58 @@ public final class OfficerCheckingAccountsFragment extends Fragment {
             card.setLayoutParams(params);
 
             LinearLayout body = new LinearLayout(parent.getContext());
-            body.setOrientation(LinearLayout.VERTICAL);
-            body.setPadding(dp(16), dp(14), dp(16), dp(14));
-            TextView number = text("", 16, R.color.navy, true);
+            body.setOrientation(LinearLayout.HORIZONTAL);
+            body.setGravity(Gravity.CENTER_VERTICAL);
+            body.setPadding(dp(14), dp(14), dp(14), dp(14));
+            body.setLayoutParams(new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            ImageView icon = new ImageView(parent.getContext());
+            icon.setImageResource(R.drawable.ic_account_balance);
+            icon.setBackgroundResource(R.drawable.circle_action_button);
+            icon.setPadding(dp(10), dp(10), dp(10), dp(10));
+            icon.setColorFilter(ContextCompat.getColor(parent.getContext(), R.color.navy));
+            LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(44), dp(44));
+            iconParams.setMarginEnd(dp(12));
+            body.addView(icon, iconParams);
+
+            LinearLayout infoCol = new LinearLayout(parent.getContext());
+            infoCol.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            infoParams.setMarginEnd(dp(10));
+
+            TextView number = text("", 15, R.color.navy, true);
+            number.setLetterSpacing(0.03f);
+            number.setMaxLines(1);
+            number.setEllipsize(TextUtils.TruncateAt.END);
+            infoCol.addView(number);
+
             TextView owner = text("", 14, R.color.ink, true);
-            TextView phone = text("", 13, R.color.ink_muted, false);
-            TextView status = text("", 11, R.color.ink_muted, true);
-            body.addView(number);
-            body.addView(owner);
-            body.addView(phone);
-            body.addView(status);
+            owner.setMaxLines(1);
+            owner.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams ownerParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ownerParams.topMargin = dp(3);
+            infoCol.addView(owner, ownerParams);
+
+            TextView phone = text("", 12.5f, R.color.ink_muted, false);
+            phone.setMaxLines(1);
+            phone.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams phoneParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            phoneParams.topMargin = dp(2);
+            infoCol.addView(phone, phoneParams);
+
+            body.addView(infoCol, infoParams);
+
+            ImageView chevron = new ImageView(parent.getContext());
+            chevron.setImageResource(R.drawable.ic_chevron_right);
+            chevron.setColorFilter(ContextCompat.getColor(parent.getContext(), R.color.ink_muted));
+            body.addView(chevron, new LinearLayout.LayoutParams(dp(20), dp(20)));
+
             card.addView(body);
-            return new AccountViewHolder(card, number, owner, phone, status);
+            return new AccountViewHolder(card, number, owner, phone);
         }
 
         @Override
@@ -208,10 +251,15 @@ public final class OfficerCheckingAccountsFragment extends Fragment {
             String statusText = account.optString("status", "");
             String customerId = account.optString("customerId", "");
 
-            vh.number.setText(displayAccount);
+            String formattedAccount = displayAccount.matches("\\d{8,}")
+                    ? displayAccount.replaceAll("(.{4})(?=.)", "$1 ")
+                    : displayAccount;
+            vh.number.setText(formattedAccount);
             vh.owner.setText(ownerName);
-            vh.phone.setText(phone.isEmpty() ? "Chưa có số điện thoại" : phone);
-            vh.status.setText("ACTIVE".equalsIgnoreCase(statusText) ? "Đang hoạt động" : statusText);
+            boolean active = "ACTIVE".equalsIgnoreCase(statusText);
+            String statusLabel = active ? "Đang hoạt động" : statusText;
+            String phoneLabel = phone.isEmpty() ? "Chưa có SĐT" : phone;
+            vh.phone.setText(statusLabel.isEmpty() ? phoneLabel : phoneLabel + " · " + statusLabel);
             vh.itemView.setEnabled(!customerId.isEmpty());
             vh.itemView.setContentDescription("Tài khoản " + displayAccount + ", chủ tài khoản " + ownerName + ", " + phone + ". Mở chỉnh sửa hồ sơ.");
             vh.itemView.setOnClickListener(v -> openForm(v, "edit", customerId, displayAccount));
@@ -222,14 +270,12 @@ public final class OfficerCheckingAccountsFragment extends Fragment {
         final TextView number;
         final TextView owner;
         final TextView phone;
-        final TextView status;
 
-        AccountViewHolder(@NonNull View itemView, TextView number, TextView owner, TextView phone, TextView status) {
+        AccountViewHolder(@NonNull View itemView, TextView number, TextView owner, TextView phone) {
             super(itemView);
             this.number = number;
             this.owner = owner;
             this.phone = phone;
-            this.status = status;
         }
     }
 
