@@ -5,6 +5,27 @@ import { digest } from "../../shared/crypto.js";
 import { check } from "../../shared/errors.js";
 import { page, queryOptions } from "../../shared/pagination.js";
 import { id } from "../../shared/validation.js";
+
+const SERVICE_INVOICE_PREFIX: Record<string, string> = {
+  ELECTRICITY: "EVN",
+  WATER: "WTR",
+  TOPUP: "TOP",
+  FLIGHT: "FLT",
+  MOVIE: "MOV",
+  HOTEL: "HTL",
+  ECOMMERCE: "ECM",
+};
+
+/** Formats a concise, human-readable invoice reference from service type, VN date, and deterministic order digest. */
+function formatInvoiceRef(serviceType: string, nowMs: number, oid: string): string {
+  const prefix = SERVICE_INVOICE_PREFIX[serviceType.toUpperCase()] ?? "INV";
+  const vnDate = new Date(nowMs + 7 * 60 * 60_000);
+  const yy = String(vnDate.getUTCFullYear() % 100).padStart(2, "0");
+  const mm = String(vnDate.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(vnDate.getUTCDate()).padStart(2, "0");
+  return `${prefix}-${yy}${mm}${dd}-${oid.slice(0, 6).toUpperCase()}`;
+}
+
 async function orderStatus(tx: Tx, order: Doc, now: number) {
   const bill = await tx.get("bills/" + order.id);
   const lock = bill?.status === "UNPAID" ? await tx.get("billPaymentLocks/" + order.id) : undefined;
@@ -56,7 +77,8 @@ export function registerOrdersRoutes(route: Route, d: AppDependencies) {
       const amountMinor = product.amountMinor * x.quantity;
       if (x.expectedAmountMinor !== undefined || x.expectedCurrency !== undefined)
         check(amountMinor === x.expectedAmountMinor && product.currency === x.expectedCurrency, "REQUOTE_REQUIRED", 409);
-      const quoteExpiresAt = d.bank.now() + 15 * 60_000;
+      const now = d.bank.now();
+      const quoteExpiresAt = now + 15 * 60_000;
       check(Number.isSafeInteger(amountMinor) && amountMinor > 0, "INVALID_AMOUNT");
       const order = {
         id: oid,
@@ -69,7 +91,7 @@ export function registerOrdersRoutes(route: Route, d: AppDependencies) {
         currency: product.currency,
         fulfillmentStatus: "AWAITING_PAYMENT",
         demo: true,
-        createdAt: d.bank.now(),
+        createdAt: now,
         quoteRef: digest([
           x.productId,
           x.quantity,
@@ -87,7 +109,7 @@ export function registerOrdersRoutes(route: Route, d: AppDependencies) {
         currency: product.currency,
         status: "UNPAID",
         demo: true,
-        invoiceRef: oid,
+        invoiceRef: formatInvoiceRef(String(product.serviceType ?? ""), now, oid),
         provider: "DEMO",
         dueAt: null,
         quoteExpiresAt,

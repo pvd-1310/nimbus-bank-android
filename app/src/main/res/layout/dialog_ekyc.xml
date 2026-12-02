@@ -399,7 +399,7 @@
                             android:paddingEnd="10dp"
                             android:paddingTop="4dp"
                             android:paddingBottom="4dp"
-                            android:text="✓ Đã chọn"
+                            android:text="Đã chọn"
                             android:textColor="@color/success"
                             android:textSize="11sp"
                             android:textStyle="bold"

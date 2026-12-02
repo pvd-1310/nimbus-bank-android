@@ -72,6 +72,7 @@ export class OfficerAccountsService {
         if (!owner || owner.role !== "CUSTOMER") continue;
         items.push({
           accountId: String(account.accountId ?? account.id ?? ""),
+          accountNumber: String(account.accountNumber ?? ""),
           customerId: ownerUid,
           ownerName: String(owner.fullName ?? ""),
           contactPhone: String(owner.contactPhone ?? owner.phoneMasked ?? ""),

@@ -201,18 +201,20 @@ public final class OfficerCheckingAccountsFragment extends Fragment {
             AccountViewHolder vh = (AccountViewHolder) holder;
             JSONObject account = accounts.get(position);
             String accountId = account.optString("accountId", "");
+            String accountNumber = account.optString("accountNumber", "");
+            String displayAccount = accountNumber.isEmpty() ? accountId : accountNumber;
             String ownerName = account.optString("ownerName", "Chưa có tên chủ tài khoản");
             String phone = account.optString("contactPhone", "").trim();
             String statusText = account.optString("status", "");
             String customerId = account.optString("customerId", "");
 
-            vh.number.setText(accountId);
+            vh.number.setText(displayAccount);
             vh.owner.setText(ownerName);
             vh.phone.setText(phone.isEmpty() ? "Chưa có số điện thoại" : phone);
             vh.status.setText("ACTIVE".equalsIgnoreCase(statusText) ? "Đang hoạt động" : statusText);
             vh.itemView.setEnabled(!customerId.isEmpty());
-            vh.itemView.setContentDescription("Tài khoản " + accountId + ", chủ tài khoản " + ownerName + ", " + phone + ". Mở chỉnh sửa hồ sơ.");
-            vh.itemView.setOnClickListener(v -> openForm(v, "edit", customerId, accountId));
+            vh.itemView.setContentDescription("Tài khoản " + displayAccount + ", chủ tài khoản " + ownerName + ", " + phone + ". Mở chỉnh sửa hồ sơ.");
+            vh.itemView.setOnClickListener(v -> openForm(v, "edit", customerId, displayAccount));
         }
     }
 

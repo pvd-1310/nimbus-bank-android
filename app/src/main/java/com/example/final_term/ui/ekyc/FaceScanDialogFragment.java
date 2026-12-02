@@ -489,11 +489,11 @@ public final class FaceScanDialogFragment extends DialogFragment {
 
             if (lightOk) {
                 binding.badgeLighting.setBackgroundResource(R.drawable.badge_status_success);
-                binding.badgeLighting.setText("☀ Đủ ánh sáng");
+                binding.badgeLighting.setText("Đủ ánh sáng");
                 binding.badgeLighting.setTextColor(successColor);
             } else {
                 binding.badgeLighting.setBackgroundResource(R.drawable.badge_status_warning);
-                binding.badgeLighting.setText(glare ? "☀ Hơi chói" : "☀ Thiếu sáng");
+                binding.badgeLighting.setText(glare ? "Hơi chói" : "Thiếu sáng");
                 binding.badgeLighting.setTextColor(dangerColor);
             }
         });

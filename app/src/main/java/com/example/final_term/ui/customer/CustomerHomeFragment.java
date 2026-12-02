@@ -221,7 +221,7 @@ public final class CustomerHomeFragment extends Fragment {
                         long limit = lim.optLong("dailyLimitMinor", 100_000_000L);
                         long used = lim.optLong("dailyUsedMinor", 0L);
                         long remaining = Math.max(0L, limit - used);
-                        binding.transactionLimitPill.setText("ⓘ Hạn mức giao dịch · còn "
+                        binding.transactionLimitPill.setText("Hạn mức giao dịch · còn "
                                 + ReadSummaryFormatter.formatCurrency(remaining, "VND"));
                     } catch (Exception ignored) { }
                 });

@@ -70,7 +70,7 @@
             android:background="@drawable/badge_status_success"
             android:paddingHorizontal="10dp"
             android:paddingVertical="5dp"
-            android:text="☀ Đủ ánh sáng"
+            android:text="Đủ ánh sáng"
             android:textColor="@color/success"
             android:textSize="11.5sp"
             android:textStyle="bold" />

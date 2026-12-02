@@ -45,7 +45,7 @@ it("lists only checking accounts and finds account number or normalized owner-na
   const exact = await request(app).get("/officer/checking-accounts?q=acct-001")
     .set("Authorization", "Bearer officer").expect(200);
   expect(exact.body.items).toHaveLength(1);
-  expect(exact.body.items[0]).toEqual({ accountId: "acct-001", customerId: "c1", ownerName: "Nguyễn Minh Anh", contactPhone: "+84901234567", status: "ACTIVE" });
+  expect(exact.body.items[0]).toEqual({ accountId: "acct-001", accountNumber: "", customerId: "c1", ownerName: "Nguyễn Minh Anh", contactPhone: "+84901234567", status: "ACTIVE" });
   expect(JSON.stringify(exact.body)).not.toMatch(/balance|ownerUid|900000/);
   expect(JSON.stringify(exact.body)).not.toMatch(/demo/i);
 

@@ -364,33 +364,33 @@ public final class ProfileFragment extends Fragment {
         if (binding == null) return;
         switch (status) {
             case "VERIFIED":
-                binding.ekycBadge.setText(demo ? "✓ Đã đăng ký khuôn mặt" : "✓ Đã xác thực eKYC");
+                binding.ekycBadge.setText(demo ? "Đã đăng ký khuôn mặt" : "Đã xác thực eKYC");
                 binding.ekycBadge.setBackgroundResource(R.drawable.badge_status_success);
                 binding.ekycBadge.setTextColor(ContextCompat.getColor(requireContext(), R.color.success));
                 break;
             case "REVIEWING":
-                binding.ekycBadge.setText(demo ? "⏳ Đang kiểm tra ảnh selfie" : "⏳ eKYC đang xử lý");
+                binding.ekycBadge.setText(demo ? "Đang kiểm tra ảnh selfie" : "eKYC đang xử lý");
                 binding.ekycBadge.setBackgroundResource(R.drawable.badge_status_warning);
                 binding.ekycBadge.setTextColor(ContextCompat.getColor(requireContext(), R.color.warning));
                 break;
             case "RESUBMIT_REQUIRED":
-                binding.ekycBadge.setText(demo ? "⚠️ Cần chọn ảnh selfie khác" : "⚠️ Cần chọn lại ảnh");
+                binding.ekycBadge.setText(demo ? "Cần chọn ảnh selfie khác" : "Cần chọn lại ảnh");
                 binding.ekycBadge.setBackgroundResource(R.drawable.badge_status_warning);
                 binding.ekycBadge.setTextColor(ContextCompat.getColor(requireContext(), R.color.warning));
                 break;
             case "REJECTED":
-                binding.ekycBadge.setText("✕ eKYC Bị từ chối");
+                binding.ekycBadge.setText("eKYC Bị từ chối");
                 binding.ekycBadge.setBackgroundResource(R.drawable.badge_status_danger);
                 binding.ekycBadge.setTextColor(ContextCompat.getColor(requireContext(), R.color.danger));
                 break;
             case "DRAFT":
                 binding.ekycBadge.setText(demo ? "Chưa hoàn tất đăng ký khuôn mặt" : "Chưa hoàn tất eKYC");
-                binding.ekycBadge.setBackgroundResource(R.drawable.glass_panel_soft);
+                binding.ekycBadge.setBackgroundResource(R.drawable.badge_status_neutral);
                 binding.ekycBadge.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink_muted));
                 break;
             default:
                 binding.ekycBadge.setText(demo ? "Chưa đăng ký khuôn mặt" : "Chưa định danh eKYC");
-                binding.ekycBadge.setBackgroundResource(R.drawable.glass_panel_soft);
+                binding.ekycBadge.setBackgroundResource(R.drawable.badge_status_neutral);
                 binding.ekycBadge.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink_muted));
                 break;
         }

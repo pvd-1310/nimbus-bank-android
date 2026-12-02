@@ -50,9 +50,9 @@
     <string name="nav_officer_staff">Nhân sự</string>
 
     <!-- Home Strings -->
-    <string name="welcome_back">Chào mừng trở lại 👋</string>
+    <string name="welcome_back">Chào mừng trở lại</string>
     <string name="available_balance">Số dư khả dụng</string>
-    <string name="transaction_limit_pill">ⓘ Hạn mức giao dịch · còn 3.600.000 ₫</string>
+    <string name="transaction_limit_pill">Hạn mức giao dịch · còn 3.600.000 ₫</string>
     <string name="action_transfer">Chuyển tiền</string>
     <string name="action_deposit">Nạp tiền</string>
     <string name="action_payment">Thanh toán</string>
