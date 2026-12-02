@@ -6,11 +6,29 @@ import type { Doc, Tx } from "../../core/store.js";
 import { digest, generateAccountNumber } from "../../shared/crypto.js";
 import { check } from "../../shared/errors.js";
 import { id } from "../../shared/validation.js";
+import { rate } from "../security/intent.js";
 import { mortgageSchedule, savingsElapsedDays, savingsMaturityInterest } from "./calculations.js";
 
 const DEFAULT_SAVINGS_BPS = 480;
 const DEFAULT_LOAN_BPS = 850;
 const MAX_COLLATERAL_PHOTOS = 5;
+const LOAN_FACE_TTL_MS = 30 * 60_000;
+const loanId = (uid: string, requestId: string) => digest([uid, "LOAN_APP", requestId]).slice(0, 32);
+const loanFacePath = (applicationId: string) => "loanFaceVerifications/" + applicationId;
+const pendingLoanPath = (uid: string) => "loanPendingCustomers/" + uid;
+
+async function pendingLoan(t: Tx, uid: string) {
+  const head = await t.get(pendingLoanPath(uid));
+  const current = head?.applicationId && await t.get("loanApplications/" + head.applicationId);
+  if (current?.customerUid === uid && current.status === "PENDING") return current;
+  // Pending applications created before the per-customer record was introduced.
+  const [legacy] = await t.list("loanApplications", { customerUid: uid, status: "PENDING" }, { limit: 1 });
+  return legacy;
+}
+
+async function requireNoPendingLoan(t: Tx, uid: string) {
+  check(!await pendingLoan(t, uid), "LOAN_PENDING_EXISTS", 409);
+}
 
 async function loanIdentity(t: Tx, d: AppDependencies, actor: Actor) {
   await d.bank.authorize(t, actor);
@@ -22,6 +40,43 @@ async function loanIdentity(t: Tx, d: AppDependencies, actor: Actor) {
   const verified = status === "VERIFIED" && profile?.kycStatus === "VERIFIED"
     && (record.mode ?? "FULL_ID") === "FULL_ID";
   return { status, verified };
+}
+
+export async function verifyLoanFace(d: AppDependencies, actor: Actor, requestId: string, mime: string, image: Buffer) {
+  const applicationId = loanId(actor.uid, requestId);
+  const face = d.bank.options.face;
+  const template = await d.bank.store.run(async (t) => {
+    check((await loanIdentity(t, d, actor)).verified, "LOAN_EKYC_REQUIRED", 409);
+    check(!await t.get("loanApplications/" + applicationId), "INVALID_STATE", 409);
+    await requireNoPendingLoan(t, actor.uid);
+    check(face, "FACE_SETUP_REQUIRED", 503);
+    const now = d.bank.now();
+    const current = await face.activeTemplate(t, actor.uid, now);
+    check(current, "FACE_NOT_ENROLLED", 409);
+    await rate(t, "loan-face", actor.uid, now, 8, 5 * 60_000);
+    return current;
+  });
+  await face!.matchOwner(template, mime, image);
+
+  return d.bank.store.run(async (t) => {
+    check((await loanIdentity(t, d, actor)).verified, "LOAN_EKYC_REQUIRED", 409);
+    check(!await t.get("loanApplications/" + applicationId), "INVALID_STATE", 409);
+    await requireNoPendingLoan(t, actor.uid);
+    const now = d.bank.now();
+    const current = await face!.activeTemplate(t, actor.uid, now);
+    check(current?.enrollmentId === template.enrollmentId, "FACE_NOT_ENROLLED", 409);
+    const expiresAt = Math.min(now + LOAN_FACE_TTL_MS, current!.expiresAt);
+    t.set(loanFacePath(applicationId), { ownerUid: actor.uid, enrollmentId: template.enrollmentId, expiresAt });
+    return { verified: true, expiresAt };
+  });
+}
+
+async function requireLoanFace(t: Tx, d: AppDependencies, actor: Actor, applicationId: string) {
+  const now = d.bank.now();
+  const proof = await t.get(loanFacePath(applicationId));
+  check(proof?.ownerUid === actor.uid && proof.expiresAt > now, "LOAN_FACE_REQUIRED", 409);
+  const current = await d.bank.options.face?.activeTemplate(t, actor.uid, now);
+  check(current && current.enrollmentId === proof.enrollmentId, "LOAN_FACE_REQUIRED", 409);
 }
 
 async function activeBankRatePolicy(t: Tx, rateType: "SAVINGS" | "LOAN", now: number) {
@@ -241,7 +296,11 @@ export function registerProductsRoutes(route: Route, d: AppDependencies) {
   });
 
   route("get", "/loans/eligibility", (a) =>
-    d.bank.read((t) => loanIdentity(t, d, a)),
+    d.bank.read(async (t) => {
+      const identity = await loanIdentity(t, d, a);
+      await requireNoPendingLoan(t, a.uid);
+      return identity;
+    }),
   );
 
   route("post", "/loans/collateral/uploads", async (a, r) => {
@@ -251,13 +310,15 @@ export function registerProductsRoutes(route: Route, d: AppDependencies) {
       bytes: z.number().int().min(3).max(5_000_000),
     }).strict().parse(r.body);
     const uploadId = randomUUID();
-    const applicationId = digest([a.uid, "LOAN_APP", body.requestId]).slice(0, 32);
+    const applicationId = loanId(a.uid, body.requestId);
     const photo = { key: "ekyc/loan-collateral/" + applicationId + "/" + uploadId,
       mime: body.mime, bytes: body.bytes };
     const storage = d.s3;
     await d.bank.store.run(async (t) => {
       check((await loanIdentity(t, d, a)).verified, "LOAN_EKYC_REQUIRED", 409);
       check(!await t.get("loanApplications/" + applicationId), "INVALID_STATE", 409);
+      await requireNoPendingLoan(t, a.uid);
+      await requireLoanFace(t, d, a, applicationId);
       check(storage, "LOAN_STORAGE_UNAVAILABLE", 503);
       t.set("loanCollateralUploads/" + uploadId, {
         ...photo, ownerUid: a.uid, applicationId, expiresAt: d.bank.now() + 3_600_000,
@@ -296,13 +357,15 @@ export function registerProductsRoutes(route: Route, d: AppDependencies) {
         .refine((ids) => new Set(ids).size === ids.length),
     }).strict().parse(r.body);
 
-    const appId = digest([a.uid, "LOAN_APP", body.requestId]).slice(0, 32);
+    const appId = loanId(a.uid, body.requestId);
     const path = "loanApplications/" + appId;
     const input = await d.bank.read(async (t) => {
       await d.bank.authorize(t, a);
       const existing = await t.get(path);
       if (existing) return { existing };
       check((await loanIdentity(t, d, a)).verified, "LOAN_EKYC_REQUIRED", 409);
+      await requireNoPendingLoan(t, a.uid);
+      await requireLoanFace(t, d, a, appId);
       const photos = await Promise.all(body.photoIds.map(async (photoId) => {
         const photo = await t.get("loanCollateralUploads/" + photoId);
         check(photo?.ownerUid === a.uid && photo.applicationId === appId
@@ -322,6 +385,9 @@ export function registerProductsRoutes(route: Route, d: AppDependencies) {
       const existing = await t.get(path);
       if (existing) return existing;
       check((await loanIdentity(t, d, a)).verified, "LOAN_EKYC_REQUIRED", 409);
+      // All applications for this customer read the same record and atomically replace it here.
+      await requireNoPendingLoan(t, a.uid);
+      await requireLoanFace(t, d, a, appId);
 
       const checkings = await t.list("accounts", { ownerUid: a.uid, type: "CHECKING" }, { limit: 10 });
       const activeChecking = checkings.find((acc) => acc.status === "ACTIVE");
@@ -346,6 +412,7 @@ export function registerProductsRoutes(route: Route, d: AppDependencies) {
         createdAt: now,
       };
       t.set(path, doc);
+      t.set(pendingLoanPath(a.uid), { applicationId: appId });
       body.photoIds.forEach((photoId, index) => t.set("loanCollateralUploads/" + photoId, {
         ...photos[index], ownerUid: a.uid, applicationId: appId, versionId: versions[index],
       }));
@@ -359,7 +426,16 @@ export function registerProductsRoutes(route: Route, d: AppDependencies) {
       await d.bank.authorize(t, a);
       const rows = await t.list("loanApplications", { customerUid: a.uid }, { limit: 50 });
       rows.sort((x, y) => Number(y.createdAt ?? 0) - Number(x.createdAt ?? 0));
-      return { items: rows };
+      const pending = rows.find((row) => row.status === "PENDING") ?? await pendingLoan(t, a.uid);
+      return { items: rows, pending: pending ?? null };
+    }),
+  );
+
+  route("get", "/loans/applications/pending", (a) =>
+    d.bank.read(async (t) => {
+      await d.bank.authorize(t, a);
+      check(a.role === "CUSTOMER", "FORBIDDEN", 403);
+      return { application: await pendingLoan(t, a.uid) ?? null };
     }),
   );
 

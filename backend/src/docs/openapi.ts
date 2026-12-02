@@ -93,6 +93,11 @@ const endpoints: [string, string, string, unknown?][] = [
   ["post", "/intents/{id}/face", "Verify a fresh camera image against the actor's approved face template"],
   ["post", "/auth/face-login", "Identify an eligible customer and return a Firebase custom token"],
   ["post", "/me/face/revoke", "Revoke the face template, reset the latest eKYC request for resubmission, and queue all owned evidence uploads for purge"],
+  ["post", "/loans/{requestId}/face", "Match a camera image against the customer's enrolled face and verify this loan request for up to 30 minutes"],
+  ["get", "/loans/eligibility", "Check whether the customer has verified full eKYC"],
+  ["get", "/loans/applications/pending", "Find the customer's current pending loan application"],
+  ["post", "/loans/collateral/uploads", "Create a private collateral image upload for a face-verified loan request"],
+  ["post", "/loans/applications", "Submit a face-verified loan request with collateral description and uploaded images"],
   ["post", "/intents/{id}/otp", "Create or replace a demo challenge and return the plaintext once"],
   [
     "post",

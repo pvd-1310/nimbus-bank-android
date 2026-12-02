@@ -6,8 +6,11 @@ import { Banking } from "../src/core/banking.js";
 import { Evidence } from "../src/modules/ekyc/ekyc.service.js";
 import { Payments } from "../src/modules/payments/payment.service.js";
 import { StripeGateway } from "../src/modules/payments/stripe.provider.js";
+import { FaceService } from "../src/modules/security/face.js";
+import { Fault } from "../src/shared/errors.js";
 import { MemoryStore } from "./support/memory-store.js";
-async function fixture(externalTransfer = false, loanMode?: "FULL_ID" | "DEMO_SELFIE_ONLY") {
+async function fixture(externalTransfer = false, loanMode?: "FULL_ID" | "DEMO_SELFIE_ONLY",
+  now = Date.now, legacyPending = false) {
   const s = new MemoryStore();
   await s.run(async (t) => {
     t.set("users/alice", { role: "CUSTOMER", active: true });
@@ -16,6 +19,9 @@ async function fixture(externalTransfer = false, loanMode?: "FULL_ID" | "DEMO_SE
     if (loanMode) {
       t.set("ekycCustomerHeads/alice", { requestId: "verified" });
       t.set("ekycRequests/verified", { customerUid: "alice", reviewStatus: "VERIFIED", mode: loanMode });
+    }
+    if (legacyPending) {
+      t.set("loanApplications/legacy", { id: "legacy", customerUid: "alice", status: "PENDING" });
     }
     t.set("users/officer", { role: "OFFICER", active: true });
     t.set("officers/officer", { active: true, permissions: ["CUSTOMER_ADMIN", "RATE_UPDATE"] });
@@ -51,7 +57,17 @@ async function fixture(externalTransfer = false, loanMode?: "FULL_ID" | "DEMO_SE
       version: 0,
     });
   });
-  const b = new Banking(s, { otpSecret: "test", deliver: async () => {} });
+  const face = loanMode && new FaceService("https://example.test", Buffer.alloc(32), .5, .1, 1000);
+  if (face) {
+    vi.spyOn(face, "activeTemplate").mockImplementation(async (_t, uid) => ({
+      uid, enrollmentId: "face-enrollment", requestId: "verified", status: "VERIFIED",
+      model: "buffalo_l", version: "test", createdAt: 0, expiresAt: Number.MAX_SAFE_INTEGER, encrypted: "",
+    }));
+    vi.spyOn(face, "matchOwner").mockImplementation(async (_template, _mime, bytes) => {
+      if (bytes.toString() !== "matched") throw new Fault("FACE_MISMATCH", 403);
+    });
+  }
+  const b = new Banking(s, { otpSecret: "test", deliver: async () => {}, face, now });
   return createApp({
     bank: b,
     evidence: new Evidence(b, undefined),
@@ -88,6 +104,34 @@ it("requires full identity verification before accepting loan collateral", async
   const selfie = await fixture(true, "DEMO_SELFIE_ONLY");
   await request(selfie).get("/loans/eligibility").set("Authorization", "Bearer valid")
     .expect(200).expect(({ body }) => expect(body.verified).toBe(false));
+  await request(selfie).post("/loans/loan/face").set("Authorization", "Bearer valid")
+    .set("Content-Type", "image/jpeg").send(Buffer.from("matched"))
+    .expect(409).expect(({ body }) => expect(body.error).toBe("LOAN_EKYC_REQUIRED"));
+});
+
+it("requires a recent face match for the same loan before accepting uploads or submission", async () => {
+  let now = 1000;
+  const app = await fixture(true, "FULL_ID", () => now);
+  const sendFace = (requestId: string, image: string) => request(app).post(`/loans/${requestId}/face`)
+    .set("Authorization", "Bearer valid").set("Content-Type", "image/jpeg").send(Buffer.from(image));
+  const upload = (requestId: string) => request(app).post("/loans/collateral/uploads")
+    .set("Authorization", "Bearer valid").send({ requestId, mime: "image/jpeg", bytes: 123 });
+  const submit = (photoId: string) => request(app).post("/loans/applications")
+    .set("Authorization", "Bearer valid").send({
+      amountMinor: 50_000_000, termMonths: 24, paymentFrequency: "MONTHLY", purpose: "Renovation",
+      requestId: "loan", collateral: "House", photoIds: [photoId],
+    });
+  const requireFace = ({ body }: { body: { error: string } }) => expect(body.error).toBe("LOAN_FACE_REQUIRED");
+  await upload("loan").expect(409).expect(requireFace);
+  await sendFace("loan", "mismatched").expect(403);
+  await upload("loan").expect(409).expect(requireFace);
+  const proof = await sendFace("loan", "matched").expect(200);
+  await upload("another-loan").expect(409).expect(requireFace);
+  const ticket = await upload("loan").expect(200);
+  now = proof.body.expiresAt;
+  await submit(ticket.body.id).expect(409).expect(requireFace);
+  await sendFace("loan", "matched").expect(200);
+  await submit(ticket.body.id).expect(200);
 });
 
 it("binds verified collateral to one loan and restricts photo access to reviewers", async () => {
@@ -97,6 +141,10 @@ it("binds verified collateral to one loan and restricts photo access to reviewer
   const loan = { amountMinor: 50_000_000, termMonths: 24, paymentFrequency: "MONTHLY",
     purpose: "Mua nhà", requestId: "loan", collateral: "Nhà ở" };
   await create({ ...loan, photoIds: [] }).expect(400);
+  for (const requestId of [loan.requestId, "another-loan"]) {
+    await request(app).post(`/loans/${requestId}/face`).set("Authorization", "Bearer valid")
+      .set("Content-Type", "image/jpeg").send(Buffer.from("matched")).expect(200);
+  }
   const ticket = await request(app).post("/loans/collateral/uploads")
     .set("Authorization", "Bearer valid")
     .send({ requestId: loan.requestId, mime: "image/jpeg", bytes: 123 }).expect(200);
@@ -111,6 +159,55 @@ it("binds verified collateral to one loan and restricts photo access to reviewer
   await request(app).get(photo).set("Authorization", "Bearer restricted").expect(403);
   await request(app).get(photo).set("Authorization", "Bearer officer").expect(200)
     .expect(({ body }) => expect(body.url).toBe("https://example.test/verified-photo-version"));
+});
+
+it("allows one pending loan per customer and accepts a new application after review", async () => {
+  const app = await fixture(true, "FULL_ID");
+  const auth = { Authorization: "Bearer valid" };
+  const face = (requestId: string) => request(app).post(`/loans/${requestId}/face`).set(auth)
+    .set("Content-Type", "image/jpeg").send(Buffer.from("matched"));
+  const upload = (requestId: string) => request(app).post("/loans/collateral/uploads").set(auth)
+    .send({ requestId, mime: "image/jpeg", bytes: 123 });
+  const pending = () => request(app).get("/loans/applications/pending").set(auth);
+  const loan = async (requestId: string) => {
+    await face(requestId).expect(200);
+    const ticket = await upload(requestId).expect(200);
+    return {
+      requestId, amountMinor: 50_000_000, termMonths: 24, paymentFrequency: "MONTHLY",
+      purpose: "Renovation", collateral: "House", photoIds: [ticket.body.id],
+    };
+  };
+  const submit = (payload: Awaited<ReturnType<typeof loan>>) =>
+    request(app).post("/loans/applications").set(auth).send(payload);
+  const payloads = [await loan("loan-one"), await loan("loan-two")];
+  const responses = await Promise.all(payloads.map(submit));
+  expect(responses.map(({ status }) => status).sort()).toEqual([200, 409]);
+  const winner = responses.findIndex(({ status }) => status === 200);
+  const appId = responses[winner].body.id;
+  expect(responses[1 - winner].body.error).toBe("LOAN_PENDING_EXISTS");
+  await pending().expect(200).expect(({ body }) => expect(body.application.id).toBe(appId));
+  await request(app).get("/loans/eligibility").set(auth).expect(409)
+    .expect(({ body }) => expect(body.error).toBe("LOAN_PENDING_EXISTS"));
+  await submit(payloads[winner]).expect(200).expect(({ body }) => expect(body.id).toBe(appId));
+  await face("loan-three").expect(409).expect(({ body }) => expect(body.error).toBe("LOAN_PENDING_EXISTS"));
+  await upload(payloads[1 - winner].requestId).expect(409)
+    .expect(({ body }) => expect(body.error).toBe("LOAN_PENDING_EXISTS"));
+  await request(app).post(`/officer/loans/${appId}/review`).set("Authorization", "Bearer officer")
+    .send({ decision: "APPROVED" }).expect(200);
+  await pending().expect(200).expect({ application: null });
+  await submit(payloads[1 - winner]).expect(200);
+});
+
+it("recognizes a pending application created before the per-customer record", async () => {
+  const app = await fixture(true, "FULL_ID", Date.now, true);
+  await request(app).get("/loans/applications/pending").set("Authorization", "Bearer valid")
+    .expect(200).expect(({ body }) => expect(body.application.id).toBe("legacy"));
+  await request(app).get("/loans/eligibility").set("Authorization", "Bearer valid")
+    .expect(409).expect(({ body }) => expect(body.error).toBe("LOAN_PENDING_EXISTS"));
+  await request(app).post("/officer/loans/legacy/review").set("Authorization", "Bearer officer")
+    .send({ decision: "REJECTED" }).expect(200);
+  await request(app).get("/loans/applications/pending").set("Authorization", "Bearer valid")
+    .expect(200).expect({ application: null });
 });
 
 it("requires an authenticated owned eKYC draft before forwarding the CCCD image", async () => {

@@ -129,13 +129,21 @@ public final class BackendApiClient {
     }
 
     public Task<Response> verifyMyFace(byte[] jpeg) {
+        return verifyCustomerFace("/me/face/verify", jpeg);
+    }
+
+    public Task<Response> verifyLoanFace(String requestId, byte[] jpeg) {
+        return verifyCustomerFace("/loans/" + android.net.Uri.encode(requestId) + "/face", jpeg);
+    }
+
+    private Task<Response> verifyCustomerFace(String path, byte[] jpeg) {
         FirebaseUser user = auth == null ? null : auth.getCurrentUser();
         if (user == null) return Tasks.forException(new IllegalStateException("BACKEND_AUTH_REQUIRED"));
         return user.getIdToken(false).continueWithTask(task -> {
             if (!task.isSuccessful()) throw task.getException();
             String token = task.getResult().getToken();
             if (token == null) throw new IllegalStateException("BACKEND_AUTH_REQUIRED");
-            return postJpeg("/me/face/verify", jpeg, token);
+            return postJpeg(path, jpeg, token);
         });
     }
 

@@ -42,6 +42,7 @@ import com.example.final_term.databinding.FragmentAccountListBinding;
 import com.example.final_term.ui.common.SignatureBarChartView;
 import com.google.android.material.button.MaterialButton;
 import com.example.final_term.ui.common.ThemedDialogBuilder;
+import com.example.final_term.ui.common.TransactionLoadingOverlay;
 import com.example.final_term.ui.ekyc.FaceScanDialogFragment;
 import com.stripe.android.PaymentConfiguration;
 import com.stripe.android.paymentsheet.PaymentSheet;
@@ -113,14 +114,23 @@ public final class AccountListFragment extends Fragment {
     private final List<JSONObject> loanApplications = new ArrayList<>();
     private boolean loanApplicationsLoaded;
     private boolean loanApplicationsLoading;
+    private boolean loanActionLoading;
+    private TransactionLoadingOverlay loanLoadingOverlay;
     private float cardSwipeStartX;
 
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle state) {
         directoryLoading = false;
+        loanActionLoading = false;
         binding = FragmentAccountListBinding.inflate(inflater, container, false);
-        return binding.getRoot();
+        FrameLayout root = new FrameLayout(requireContext());
+        root.addView(binding.getRoot(), new FrameLayout.LayoutParams(-1, -1));
+        View processing = inflater.inflate(R.layout.view_transaction_processing_overlay, root, false);
+        processing.setContentDescription("Đang kiểm tra hồ sơ vay");
+        root.addView(processing);
+        loanLoadingOverlay = new TransactionLoadingOverlay(processing, binding.getRoot());
+        return root;
     }
 
     @Override
@@ -128,11 +138,9 @@ public final class AccountListFragment extends Fragment {
         super.onViewCreated(view, state);
         application = (FinalTermApplication) requireActivity().getApplication();
         getParentFragmentManager().setFragmentResultListener(LoanCollateralDialog.SUBMITTED,
-                getViewLifecycleOwner(), (key, result) -> {
-                    Toast.makeText(requireContext(), "Đã gửi hồ sơ vay. Hồ sơ đang chờ thẩm định.",
-                            Toast.LENGTH_SHORT).show();
-                    loadLoanApplications(true);
-                });
+                getViewLifecycleOwner(), (key, result) -> loadLoanApplications(true));
+        getParentFragmentManager().setFragmentResultListener(LoanCollateralDialog.PENDING_EXISTS,
+                getViewLifecycleOwner(), (key, result) -> openLoanAction(true));
         if (BuildConfig.STRIPE_PUBLISHABLE_KEY.startsWith("pk_test_")) {
             PaymentConfiguration.init(requireContext(), BuildConfig.STRIPE_PUBLISHABLE_KEY);
             stripeSetupSheet = new PaymentSheet.Builder(this::onStripeSetupResult).build(this);
@@ -239,6 +247,7 @@ public final class AccountListFragment extends Fragment {
                             loanApplications.clear();
                             loanApplicationsLoaded = false;
                             loanApplicationsLoading = false;
+                            setLoanActionLoading(false);
                         }
                         uid = signedInUid;
                         role = authState.getUser().getRole();
@@ -511,9 +520,11 @@ public final class AccountListFragment extends Fragment {
         leftLp.setMarginEnd(dp(6));
         row.addView(savingsCard, leftLp);
 
-        LinearLayout loanCard = createProductActionCard(
-                R.drawable.ic_account_balance, "Đăng ký vay", "Duyệt & giải ngân",
-                this::showApplyLoanDialog);
+        boolean hasPendingLoan = loanApplications.stream().anyMatch(AccountListFragment::isPendingLoan);
+        LinearLayout loanCard = createProductActionCard(R.drawable.ic_account_balance,
+                hasPendingLoan ? "Xem hồ sơ đang chờ" : "Đăng ký vay",
+                hasPendingLoan ? "Đang chờ duyệt" : "Duyệt & giải ngân",
+                () -> openLoanAction(hasPendingLoan));
         LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         rightLp.setMarginStart(dp(6));
         row.addView(loanCard, rightLp);
@@ -551,6 +562,8 @@ public final class AccountListFragment extends Fragment {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(16), dp(14), dp(16), dp(14));
         row.setBackgroundResource(R.drawable.glass_panel_card);
+        row.setFocusable(true);
+        row.setOnClickListener(view -> showPendingLoan(loanApp));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.bottomMargin = dp(10);
@@ -567,6 +580,10 @@ public final class AccountListFragment extends Fragment {
         return row;
     }
 
+    private static boolean isPendingLoan(JSONObject application) {
+        return "PENDING".equalsIgnoreCase(application.optString("status"));
+    }
+
     private void loadLoanApplications(boolean force) {
         if (loanApplicationsLoading || (loanApplicationsLoaded && !force)) return;
         loanApplicationsLoading = true;
@@ -579,10 +596,12 @@ public final class AccountListFragment extends Fragment {
             loanApplications.clear();
             try {
                 if (task.isSuccessful() && task.getResult() != null && task.getResult().statusCode == 200) {
-                    JSONArray items = new JSONObject(task.getResult().body).optJSONArray("items");
+                    JSONObject result = new JSONObject(task.getResult().body);
+                    JSONArray items = result.optJSONArray("items");
                     if (items != null) {
                         for (int i = 0; i < items.length(); i++) loanApplications.add(items.getJSONObject(i));
                     }
+                    rememberPendingLoan(result.optJSONObject("pending"));
                 }
             } catch (Exception ignored) { }
             renderAll();
@@ -777,147 +796,73 @@ public final class AccountListFragment extends Fragment {
         });
     }
 
-    private void showApplyLoanDialog() {
-        application.getAppContainer().getBackendApiClient().get("/products/rates").addOnCompleteListener(rateTask -> {
-            if (binding == null) return;
-            int bps = 850;
+    private void openLoanAction(boolean viewPending) {
+        if (loanActionLoading || binding == null) return;
+        setLoanActionLoading(true);
+        var current = binding;
+        String requestedUid = uid;
+        application.getAppContainer().getBackendApiClient().get("/loans/applications/pending").addOnCompleteListener(task -> {
+            if (binding != current || !java.util.Objects.equals(uid, requestedUid)) return;
+            setLoanActionLoading(false);
+            if (getParentFragmentManager().isStateSaved()) return;
             try {
-                if (rateTask.isSuccessful() && rateTask.getResult() != null && rateTask.getResult().statusCode == 200) {
-                    bps = new JSONObject(rateTask.getResult().body).optInt("loanRateBasisPoints", 850);
+                if (!task.isSuccessful() || task.getResult() == null || task.getResult().statusCode != 200) {
+                    throw new IllegalStateException("Pending loan unavailable");
                 }
-            } catch (Exception ignored) { }
-            final int rateBps = bps;
-
-            android.widget.ScrollView scroll = new android.widget.ScrollView(requireContext());
-            LinearLayout box = new LinearLayout(requireContext());
-            box.setOrientation(LinearLayout.VERTICAL);
-            box.setPadding(dp(18), dp(6), dp(18), dp(6));
-
-            LinearLayout banner = new LinearLayout(requireContext());
-            banner.setOrientation(LinearLayout.VERTICAL);
-            banner.setBackgroundResource(R.drawable.glass_panel_soft);
-            banner.setPadding(dp(14), dp(12), dp(14), dp(12));
-            banner.addView(walletText(String.format(Locale.US, "Lãi suất vay: %.2f%%/năm", rateBps / 100.0), 13, R.color.navy, true));
-            TextView sub = walletText("Hồ sơ sẽ được Officer thẩm định và giải ngân vào tài khoản thanh toán.", 12, R.color.ink_muted, false);
-            sub.setPadding(0, dp(3), 0, 0);
-            banner.addView(sub);
-            box.addView(banner);
-
-            com.google.android.material.textfield.TextInputLayout amountLayout = createDialogInputLayout("Số tiền vay (tối thiểu 10.000.000 ₫)");
-            com.google.android.material.textfield.TextInputEditText amountInput =
-                    new com.google.android.material.textfield.TextInputEditText(amountLayout.getContext());
-            amountInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-            amountInput.setText("50000000");
-            amountInput.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink));
-            amountLayout.addView(amountInput);
-            box.addView(amountLayout);
-
-            long[] quickLoans = {20_000_000L, 50_000_000L, 100_000_000L, 200_000_000L};
-            String[] quickLabels = {"20 triệu", "50 triệu", "100 triệu", "200 triệu"};
-            box.addView(createPillRow(quickLabels, 1, idx -> amountInput.setText(String.valueOf(quickLoans[idx]))));
-
-            TextView termLabel = walletText("Kỳ hạn vay", 12, R.color.ink_muted, true);
-            termLabel.setPadding(0, dp(12), 0, 0);
-            box.addView(termLabel);
-
-            int[] termValues = {12, 24, 36, 60};
-            String[] termLabels = {"12 tháng", "24 tháng", "36 tháng", "60 tháng"};
-            final int[] selectedTermIdx = {1};
-
-            TextView freqLabel = walletText("Chu kỳ trả góp", 12, R.color.ink_muted, true);
-            freqLabel.setPadding(0, dp(12), 0, 0);
-            String[] freqLabels = {"Hàng tháng", "2 tuần/lần"};
-            String[] freqValues = {"MONTHLY", "BIWEEKLY"};
-            final int[] selectedFreqIdx = {0};
-
-            LinearLayout estCard = new LinearLayout(requireContext());
-            estCard.setOrientation(LinearLayout.VERTICAL);
-            estCard.setBackgroundResource(R.drawable.glass_panel_soft);
-            estCard.setPadding(dp(14), dp(10), dp(14), dp(10));
-            LinearLayout.LayoutParams estLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            estLp.topMargin = dp(12);
-            estCard.setLayoutParams(estLp);
-            TextView estLabel = walletText("Trả góp dự kiến mỗi kỳ", 11, R.color.ink_muted, false);
-            TextView estValue = walletText("—", 15, R.color.navy, true);
-            estCard.addView(estLabel);
-            estCard.addView(estValue);
-
-            Runnable updateLoanEstimate = () -> {
-                long amt = 0L;
-                try {
-                    amt = Long.parseLong(String.valueOf(amountInput.getText()).trim().replaceAll("[^0-9]", ""));
-                } catch (Exception ignored) { }
-                int months = termValues[selectedTermIdx[0]];
-                boolean biweekly = selectedFreqIdx[0] == 1;
-                int periods = biweekly ? Math.max(1, Math.round(months * 26f / 12f)) : months;
-                double periodicRate = (rateBps / 10000.0) / (biweekly ? 26.0 : 12.0);
-                long perPeriod = amt <= 0 ? 0L : Math.round(
-                        periodicRate == 0 ? (double) amt / periods
-                                : amt * (periodicRate * Math.pow(1 + periodicRate, periods)) / (Math.pow(1 + periodicRate, periods) - 1));
-                estValue.setText(ReadSummaryFormatter.formatCurrency(perPeriod, "VND")
-                        + (biweekly ? " / 2 tuần" : " / tháng"));
-            };
-
-            box.addView(createPillRow(termLabels, 1, idx -> {
-                selectedTermIdx[0] = idx;
-                updateLoanEstimate.run();
-            }));
-            box.addView(freqLabel);
-            box.addView(createPillRow(freqLabels, 0, idx -> {
-                selectedFreqIdx[0] = idx;
-                updateLoanEstimate.run();
-            }));
-
-            com.google.android.material.textfield.TextInputLayout purposeLayout = createDialogInputLayout("Mục đích vay");
-            com.google.android.material.textfield.TextInputEditText purposeInput =
-                    new com.google.android.material.textfield.TextInputEditText(purposeLayout.getContext());
-            purposeInput.setText("Vay tiêu dùng / Mua nhà");
-            purposeInput.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink));
-            purposeLayout.addView(purposeInput);
-            box.addView(purposeLayout);
-            box.addView(estCard);
-
-            amountInput.addTextChangedListener(new android.text.TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-                @Override public void onTextChanged(CharSequence s, int start, int before, int count) { updateLoanEstimate.run(); }
-                @Override public void afterTextChanged(android.text.Editable s) { }
-            });
-            updateLoanEstimate.run();
-            scroll.addView(box);
-
-            new ThemedDialogBuilder(requireContext())
-                    .setTitle("Đăng ký khoản vay")
-                    .setView(scroll)
-                    .setNegativeButton("Hủy", null)
-                    .setPositiveButton("Tiếp tục", (d, w) -> {
-                        long amount;
-                        try {
-                            amount = Long.parseLong(String.valueOf(amountInput.getText()).trim().replaceAll("[^0-9]", ""));
-                        } catch (Exception e) {
-                            Toast.makeText(requireContext(), "Số tiền vay không hợp lệ.", Toast.LENGTH_SHORT).show();
-                            return;
-                        }
-                        if (amount < 10_000_000L || amount > 5_000_000_000L) {
-                            Toast.makeText(requireContext(), "Nhập số tiền vay từ 10 triệu đến 5 tỷ đồng.", Toast.LENGTH_SHORT).show();
-                            return;
-                        }
-                        String purpose = String.valueOf(purposeInput.getText()).trim();
-                        if (purpose.length() < 2) purpose = "Vay tiêu dùng";
-                        try {
-                            JSONObject body = new JSONObject()
-                                    .put("amountMinor", amount)
-                                    .put("termMonths", termValues[selectedTermIdx[0]])
-                                    .put("paymentFrequency", freqValues[selectedFreqIdx[0]])
-                                    .put("purpose", purpose)
-                                    .put("requestId", UUID.randomUUID().toString());
-                            LoanCollateralDialog.create(body, String.valueOf(estValue.getText()))
-                                    .show(getParentFragmentManager(), "loan-collateral");
-                        } catch (Exception ignored) { }
-                    })
-                    .show();
+                JSONObject result = new JSONObject(task.getResult().body);
+                if (!result.has("application")) throw new org.json.JSONException("Missing application");
+                JSONObject pending = result.optJSONObject("application");
+                if (pending != null) {
+                    rememberPendingLoan(pending);
+                    renderAll();
+                    showPendingLoan(pending);
+                    return;
+                }
+                loanApplications.removeIf(AccountListFragment::isPendingLoan);
+                renderAll();
+                if (viewPending) {
+                    Toast.makeText(requireContext(), "Hiện không có hồ sơ vay đang chờ duyệt.", Toast.LENGTH_SHORT).show();
+                    loadLoanApplications(true);
+                } else if (getParentFragmentManager().findFragmentByTag("loan-collateral") == null) {
+                    new LoanCollateralDialog().showNow(getParentFragmentManager(), "loan-collateral");
+                }
+            } catch (org.json.JSONException | IllegalStateException error) {
+                Toast.makeText(requireContext(), "Không kiểm tra được hồ sơ vay. Vui lòng thử lại.", Toast.LENGTH_SHORT).show();
+            }
         });
     }
+
+    private void setLoanActionLoading(boolean loading) {
+        loanActionLoading = loading;
+        if (loanLoadingOverlay == null || binding == null) return;
+        binding.getRoot().setImportantForAccessibility(loading ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        if (loading) loanLoadingOverlay.show();
+        else loanLoadingOverlay.hide();
+    }
+
+    private void rememberPendingLoan(JSONObject pending) {
+        if (pending == null) return;
+        String id = pending.optString("id");
+        loanApplications.removeIf(loan -> id.equals(loan.optString("id")));
+        loanApplications.add(0, pending);
+    }
+
+    private void showPendingLoan(JSONObject loan) {
+        String amount = ReadSummaryFormatter.formatCurrency(loan.optLong("amountMinor"), "VND");
+        String cycle = "BIWEEKLY".equals(loan.optString("paymentFrequency")) ? "2 tuần/lần" : "Hàng tháng";
+        String message = "Đang chờ duyệt\n\nSố tiền vay: " + amount
+                + "\nKỳ hạn: " + loan.optInt("termMonths") + " tháng"
+                + "\nChu kỳ trả góp: " + cycle
+                + "\nMục đích vay: " + loan.optString("purpose")
+                + "\nTài sản thế chấp: " + loan.optString("collateral");
+        new ThemedDialogBuilder(requireContext())
+                .setTitle("Hồ sơ vay")
+                .setMessage(message)
+                .setPositiveButton("Đóng", null)
+                .show();
+    }
+
 
     private void loadStripeCard(ReadModels.AccountSummary account) {
         if (cardRequestsLoaded.contains(account.id) || !cardRequestsInFlight.add(account.id)) return;
@@ -2409,6 +2354,8 @@ public final class AccountListFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        if (loanLoadingOverlay != null) loanLoadingOverlay.release();
+        loanLoadingOverlay = null;
         super.onDestroyView();
         binding = null;
     }

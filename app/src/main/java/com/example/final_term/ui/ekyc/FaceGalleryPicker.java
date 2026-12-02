@@ -1,5 +1,6 @@
 package com.example.final_term.ui.ekyc;
 
+import android.content.ContentResolver;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.ImageDecoder;
@@ -9,51 +10,75 @@ import android.net.Uri;
 import android.os.Build;
 
 import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.fragment.app.Fragment;
 
+import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
-/** Selects a gallery image and returns a bounded, correctly oriented JPEG. */
+/** Selects photos and converts them to bounded, correctly oriented JPEGs. */
 public final class FaceGalleryPicker {
     private static final ExecutorService IMAGE_WORK = Executors.newSingleThreadExecutor();
     private static final int MAX_DIMENSION = 1600;
     private static final int MAX_JPEG_BYTES = 5_000_000;
 
     private final Fragment fragment;
-    private final ActivityResultLauncher<String> picker;
-    private final Consumer<byte[]> selected;
-    private final Consumer<String> failed;
+    private final ActivityResultLauncher<PickVisualMediaRequest> single;
+    private final ActivityResultLauncher<PickVisualMediaRequest> multiple;
 
-    public FaceGalleryPicker(Fragment fragment, Consumer<byte[]> selected, Consumer<String> failed) {
+    public FaceGalleryPicker(Fragment fragment, int maxImages, Consumer<List<Uri>> selected) {
         this.fragment = fragment;
-        this.selected = selected;
-        this.failed = failed;
-        picker = fragment.registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
-            if (uri == null) {
-                failed.accept("Chưa chọn ảnh. Vui lòng thử lại.");
-                return;
+        single = fragment.registerForActivityResult(new ActivityResultContracts.PickVisualMedia(),
+                uri -> selected.accept(uri == null ? List.of() : List.of(uri)));
+        multiple = fragment.registerForActivityResult(
+                new ActivityResultContracts.PickMultipleVisualMedia(maxImages), selected::accept);
+    }
+
+    public void open(int remaining) {
+        if (remaining <= 0) return;
+        PickVisualMediaRequest.Builder request = new PickVisualMediaRequest.Builder()
+                .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE);
+        if (remaining == 1) single.launch(request.build());
+        else multiple.launch(request.setMaxItems(remaining).build());
+    }
+
+    public Task<Images> process(List<Uri> uris, int remaining) {
+        ContentResolver resolver = fragment.requireContext().getContentResolver();
+        return Tasks.call(IMAGE_WORK, () -> {
+            List<byte[]> photos = new ArrayList<>();
+            int unreadable = 0;
+            int selected = Math.min(remaining, uris.size());
+            for (Uri uri : uris.subList(0, selected)) {
+                try {
+                    photos.add(encode(resolver, uri));
+                } catch (IOException | RuntimeException error) {
+                    unreadable++;
+                }
             }
-            process(uri);
+            return new Images(photos, unreadable, selected < uris.size());
         });
     }
 
-    public void open() {
-        picker.launch("image/*");
-    }
+    public static final class Images {
+        public final List<byte[]> photos;
+        public final int unreadable;
+        public final boolean exceededLimit;
 
-    public void process(Uri uri) {
-        android.content.ContentResolver resolver = fragment.requireContext().getContentResolver();
-        Tasks.call(IMAGE_WORK, () -> encode(resolver, uri))
-                .addOnSuccessListener(selected::accept)
-                .addOnFailureListener(error -> failed.accept("Không đọc được ảnh. Vui lòng chọn ảnh khác."));
+        private Images(List<byte[]> photos, int unreadable, boolean exceededLimit) {
+            this.photos = photos;
+            this.unreadable = unreadable;
+            this.exceededLimit = exceededLimit;
+        }
     }
 
     private byte[] encode(android.content.ContentResolver resolver, Uri uri) throws IOException {

@@ -3,6 +3,7 @@ package com.example.final_term.ui.ekyc;
 import android.os.Bundle;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -17,14 +18,20 @@ public final class FaceCamera {
     private final Fragment fragment;
     private final Consumer<byte[]> captured;
     private final Consumer<String> failed;
+    private FragmentManager manager;
 
     public FaceCamera(Fragment fragment, Consumer<byte[]> captured, Consumer<String> failed) {
         this.fragment = fragment; this.captured = captured; this.failed = failed;
     }
 
     public void attach() {
+        if (fragment.isAdded()) attach(fragment.getParentFragmentManager());
+    }
+
+    public void attach(FragmentManager manager) {
         if (!fragment.isAdded()) return;
-        fragment.getParentFragmentManager().setFragmentResultListener(InAppCameraDialogFragment.RESULT_KEY, fragment,
+        this.manager = manager;
+        manager.setFragmentResultListener(InAppCameraDialogFragment.RESULT_KEY, fragment,
                 (key, result) -> {
                     String path = result.getString(FaceScanDialogFragment.RESULT_PATH);
                     if (path == null) {
@@ -46,9 +53,9 @@ public final class FaceCamera {
                 });
     }
     public void open() {
-        if (!fragment.isAdded()) return;
-        if (fragment.getParentFragmentManager().findFragmentByTag(TAG) != null) return;
-        FaceScanDialogFragment.newForTransactionStepUp().show(fragment.getParentFragmentManager(), TAG);
+        if (!fragment.isAdded() || manager == null || manager.isStateSaved()) return;
+        if (manager.findFragmentByTag(TAG) != null) return;
+        FaceScanDialogFragment.newForTransactionStepUp().show(manager, TAG);
     }
     public void restore(@Nullable Bundle state) { }
     public void save(Bundle state) { }

@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Đăng ký vay · Nimbus Bank</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1b2340;
+      --muted: #515e7b;
+      --navy: #2f3e6e;
+      --deep: #222e55;
+      --mist: #f4f6fa;
+      --line: #d7dfed;
+      --control: #a4b0c8;
+      --green: #216c55;
+      --error: #a32e45;
+      font: 16px/1.5 system-ui, "Segoe UI", sans-serif;
+      color: var(--ink);
+      background: #e8edf6;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body, h1, h2, h3, p, ol, figure, fieldset { margin: 0; }
+    button, input, textarea, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: default; }
+    :focus-visible { outline: 2px solid #4763af; outline-offset: 3px; }
+    ::selection { background: #dce5ff; color: var(--deep); }
+    .shell { display: grid; grid-template-columns: minmax(0, 310px) minmax(0, 454px); justify-content: center; align-items: start; gap: 64px; margin: auto; padding: 44px 24px; }
+    .brief { padding-top: 26px; }
+    .brief h1 { font-size: 3rem; line-height: 1.05; letter-spacing: -.035em; }
+    .brief > p { color: var(--muted); margin-top: 16px; max-width: 33ch; }
+    .journey { list-style: none; padding: 0; margin-block: 30px; }
+    .journey li { display: grid; grid-template-columns: 32px 1fr; align-items: baseline; gap: 11px; padding: 12px 0; border-top: 1px solid #c9d3e5; }
+    .journey li span:first-child { font-variant-numeric: tabular-nums; color: var(--muted); }
+    .journey li[aria-current] { color: var(--deep); font-weight: 700; }
+    .preview-tools { border-top: 1px solid #c9d3e5; padding-top: 15px; }
+    .preview-tools h2 { font-size: .95rem; }
+    .preview-tools p { color: var(--muted); font-size: .83rem; margin-block: 4px 10px; }
+    .tools { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tools button { min-height: 44px; padding: 0 10px; }
+    .phone { background: white; border-radius: 24px; overflow: clip; box-shadow: 0 16px 45px rgb(0 0 0 / 12%); }
+    .appbar { background: var(--deep); color: white; display: flex; align-items: center; gap: 12px; padding: 12px 20px; }
+    .appbar p { font-weight: 650; }
+    .icon-button { display: grid; place-items: center; border: 0; border-radius: 8px; min-width: 44px; min-height: 44px; background: transparent; }
+    .appbar .icon-button:hover { background: #ffffff20; }
+    .appbar .icon-button:focus-visible { outline-color: white; }
+    .icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+    .progress { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; list-style: none; padding: 21px 24px 0; }
+    .progress li { min-width: 0; border-top: 3px solid var(--line); padding-top: 6px; color: var(--muted); font-size: .75rem; }
+    .progress li[data-complete] { border-color: #4a8c79; }
+    .progress li[aria-current] { border-color: var(--navy); color: var(--deep); font-weight: 700; }
+    .screen { padding: 22px 24px 24px; min-height: 482px; }
+    .screen h2 { font-size: 1.55rem; line-height: 1.25; letter-spacing: -.025em; }
+    .screen h2:focus { outline: none; }
+    .intro { color: var(--muted); font-size: .91rem; margin-top: 7px; }
+    .viewfinder { display: grid; place-items: center; min-height: 225px; margin-top: 20px; padding: 18px; border-radius: 14px; background: #182442; color: #eef2ff; text-align: center; }
+    .viewfinder svg { display: block; width: 136px; height: 140px; margin: 0 auto 10px; fill: none; stroke: #bac9ed; stroke-width: 1.5; }
+    .viewfinder p { font-size: .8rem; }
+    .hint { margin-top: 10px; color: var(--muted); font-size: .8rem; }
+    .message { color: var(--error); margin-top: 10px; font-size: .86rem; min-width: 0; }
+    .message:empty { display: none; }
+    .footer { display: grid; gap: 8px; margin-top: 20px; }
+    .primary, .secondary, .text-button { min-height: 46px; border-radius: 9px; padding: 8px 12px; font-size: .86rem; font-weight: 650; }
+    .primary { background: var(--navy); color: white; border: 1px solid transparent; }
+    .primary:hover { background: var(--deep); }
+    .primary:disabled { background: #65718f; }
+    .secondary { background: transparent; border: 1px solid var(--control); color: var(--navy); }
+    .secondary:hover, .text-button:hover { background: var(--mist); }
+    .secondary:disabled { opacity: .56; }
+    .text-button { border: 0; background: transparent; color: var(--navy); }
+    .group { margin-top: 20px; }
+    label, .group h3, .summary h3, legend { display: block; font-size: .9rem; font-weight: 670; }
+    input:not([type=file]), textarea, select { display: block; width: 100%; min-width: 0; min-height: 44px; padding: 9px 11px; border: 1px solid var(--control); border-radius: 8px; background: white; margin-top: 5px; accent-color: var(--navy); caret-color: var(--navy); }
+    textarea { resize: vertical; min-height: 84px; }
+    textarea::placeholder, input::placeholder { color: var(--muted); opacity: 1; }
+    [aria-invalid=true] { border-color: var(--error) !important; }
+    .split { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .count { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
+    .sources { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .sources button { display: flex; align-items: center; justify-content: center; gap: 6px; padding-inline: 5px; }
+    .photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+    .photos:empty { display: none; }
+    .photo { min-width: 0; background: var(--mist); border-radius: 8px; overflow: clip; }
+    .photo img, .sample { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; }
+    .sample { display: grid; place-items: center; color: var(--muted); background: #dee6f5; }
+    .photo figcaption { padding: 6px; font-size: .72rem; color: var(--muted); overflow-wrap: anywhere; }
+    .photo button { width: 100%; min-height: 44px; padding: 4px; border-radius: 0; border-top: 1px solid var(--line); }
+    .summary { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
+    .summary .text-button { margin: -5px -8px -5px 0; }
+    .description { font-size: .88rem; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .loan-fields { border: 0; padding: 0; min-width: 0; margin-top: 18px; }
+    .loan-fields legend { padding: 0; }
+    .loan-fields label { margin-top: 10px; }
+    .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .verified { color: var(--green); font-size: .85rem; font-weight: 650; display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+    .done-mark { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 15px; border-radius: 50%; color: var(--green); background: #e7f3ee; }
+    .done-mark .icon { width: 26px; height: 26px; }
+    @media (max-width: 780px) {
+      .shell { grid-template-columns: minmax(0, 454px); gap: 20px; padding: 16px; }
+      .brief { display: contents; }
+      .brief h1, .brief > p, .journey { display: none; }
+      .preview-tools { grid-row: 2; margin: 0 8px 8px; }
+    }
+    @media (max-width: 390px) {
+      .shell { padding: 0; }
+      .phone { border-radius: 0; }
+      .screen { padding-inline: 16px; }
+      .progress { padding-inline: 16px; }
+      .preview-tools { margin-inline: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="back-icon" viewBox="0 0 24 24"><path d="m13 5-7 7 7 7M6 12h13"/></symbol>
+    <symbol id="camera-icon" viewBox="0 0 24 24"><path d="M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3.2"/></symbol>
+    <symbol id="image-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.2"/><path d="m4 17 5-4 3 2 4-5 5 5"/></symbol>
+    <symbol id="check-icon" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+  </svg>
+  <main class="shell">
+    <aside class="brief" aria-label="Hướng dẫn duyệt wireframe">
+      <h1>Đăng ký vay</h1>
+      <p>Bản duyệt luồng trên Android. Một màn hình theo từng bước, bắt đầu bằng xác thực khuôn mặt.</p>
+      <ol class="journey">
+        <li data-step="1" aria-current="step"><span>01</span><span>Xác thực khuôn mặt</span></li>
+        <li data-step="2"><span>02</span><span>Mô tả và thêm ảnh tài sản</span></li>
+        <li data-step="3"><span>03</span><span>Xác nhận hồ sơ</span></li>
+      </ol>
+      <section class="preview-tools" aria-labelledby="preview-title">
+        <h2 id="preview-title">Điều khiển bản thử</h2>
+        <p>Xác thực và gửi hồ sơ được mô phỏng. Ảnh đã chọn chỉ hiển thị trong trình duyệt.</p>
+        <div class="tools">
+          <button type="button" id="simulate-mismatch" class="secondary">Thử không khớp</button>
+          <button type="button" id="simulate-no-ekyc" class="secondary">Thử thiếu eKYC</button>
+          <button type="button" id="add-sample" class="secondary" hidden>Thêm ảnh mẫu</button>
+          <button type="button" id="reset-preview" class="secondary">Bắt đầu lại</button>
+        </div>
+      </section>
+    </aside>
+
+    <article class="phone" aria-label="Màn hình đăng ký vay">
+      <header class="appbar">
+        <button type="button" id="back-button" class="icon-button" aria-label="Quay lại" hidden><svg class="icon" aria-hidden="true"><use href="#back-icon"/></svg></button>
+        <p>Nimbus Bank · Đăng ký vay</p>
+      </header>
+      <ol class="progress" id="progress" aria-label="Tiến độ đăng ký vay">
+        <li data-step="1" aria-current="step">1. Khuôn mặt</li>
+        <li data-step="2">2. Tài sản</li>
+        <li data-step="3">3. Xác nhận</li>
+      </ol>
+
+      <section class="screen" id="step-1" aria-labelledby="face-title">
+        <h2 tabindex="-1" id="face-title">Xác thực khuôn mặt</h2>
+        <p class="intro">Dùng camera trước để đối chiếu với khuôn mặt bạn đã đăng ký khi eKYC.</p>
+        <figure class="viewfinder">
+          <div>
+            <svg viewBox="0 0 136 140" aria-hidden="true">
+              <path d="M17 31V15h16m70 0h16v16m0 78v16h-16m-70 0H17v-16"/>
+              <ellipse cx="68" cy="70" rx="33" ry="44" stroke-dasharray="4 5"/>
+              <path d="M9 70h19m80 0h19m-59-65v14m0 102v14" opacity=".55"/>
+            </svg>
+            <p>Đưa khuôn mặt vào khung</p>
+          </div>
+        </figure>
+        <p class="hint">Nhìn thẳng, giữ điện thoại ngang tầm mắt và chọn nơi đủ sáng.</p>
+        <p id="face-message" class="message" role="alert"></p>
+        <div class="footer">
+          <button type="button" id="verify-face" class="primary">Bắt đầu xác thực</button>
+          <button type="button" id="open-ekyc" class="secondary" hidden>Đến eKYC</button>
+        </div>
+      </section>
+
+      <form class="screen" id="step-2" aria-labelledby="asset-title" hidden novalidate>
+        <h2 tabindex="-1" id="asset-title">Tài sản thế chấp</h2>
+        <p class="intro">Mô tả tài sản và thêm ảnh để nhân viên thẩm định hồ sơ.</p>
+        <div class="group">
+          <label for="asset-description">Mô tả tài sản</label>
+          <textarea id="asset-description" rows="3" maxlength="500" aria-describedby="asset-message" placeholder="Ví dụ: Nhà 2 tầng, diện tích 80 m², tại quận 7, TP.HCM"></textarea>
+        </div>
+        <div class="group">
+          <div class="split"><h3>Ảnh tài sản</h3><span id="photo-count" class="count" aria-live="polite">0/5 ảnh</span></div>
+          <p class="hint">Thêm 1–5 ảnh rõ nét. Nên có ảnh toàn cảnh và ảnh chi tiết.</p>
+          <div class="sources">
+            <button type="button" id="take-photo" class="secondary"><svg class="icon" aria-hidden="true"><use href="#camera-icon"/></svg>Chụp ảnh</button>
+            <button type="button" id="pick-photos" class="secondary"><svg class="icon" aria-hidden="true"><use href="#image-icon"/></svg>Tải ảnh lên</button>
+          </div>
+          <input id="camera-input" type="file" accept="image/*" capture="environment" hidden>
+          <input id="gallery-input" type="file" accept="image/*" multiple hidden>
+          <div id="photo-list" class="photos"></div>
+        </div>
+        <p id="asset-message" class="message" role="alert"></p>
+        <div class="footer"><button class="primary" type="submit">Tiếp tục</button></div>
+      </form>
+
+      <form class="screen" id="step-3" aria-labelledby="review-title" hidden>
+        <h2 tabindex="-1" id="review-title">Xác nhận hồ sơ</h2>
+        <p class="intro">Điền thông tin khoản vay và kiểm tra tài sản trước khi gửi.</p>
+        <p class="verified"><svg class="icon" aria-hidden="true"><use href="#check-icon"/></svg>Đã xác thực khuôn mặt</p>
+        <fieldset class="loan-fields">
+          <legend>Thông tin khoản vay</legend>
+          <label for="loan-amount">Số tiền vay (₫)</label>
+          <input id="loan-amount" inputmode="numeric" type="number" min="10000000" max="5000000000" step="1" required placeholder="Từ 10.000.000 ₫">
+          <div class="pair">
+            <div><label for="loan-term">Kỳ hạn</label><select id="loan-term"><option value="12">12 tháng</option><option value="24" selected>24 tháng</option><option value="36">36 tháng</option><option value="60">60 tháng</option></select></div>
+            <div><label for="loan-cycle">Chu kỳ trả góp</label><select id="loan-cycle"><option>Hàng tháng</option><option>2 tuần/lần</option></select></div>
+          </div>
+          <label for="loan-purpose">Mục đích vay</label>
+          <input id="loan-purpose" minlength="2" maxlength="200" required placeholder="Ví dụ: Sửa nhà" aria-describedby="loan-message">
+        </fieldset>
+        <p id="loan-message" class="message" role="alert"></p>
+        <section class="summary" aria-labelledby="review-asset-title">
+          <div class="split"><h3 id="review-asset-title">Tài sản thế chấp</h3><button type="button" id="edit-assets" class="text-button">Chỉnh sửa</button></div>
+          <p id="review-description" class="description"></p>
+          <div id="review-photos" class="photos"></div>
+        </section>
+        <div class="footer"><button class="primary" id="submit-loan" type="submit">Gửi hồ sơ vay</button></div>
+      </form>
+
+      <section class="screen" id="step-4" aria-labelledby="success-title" hidden>
+        <div class="done-mark"><svg class="icon" aria-hidden="true"><use href="#check-icon"/></svg></div>
+        <h2 tabindex="-1" id="success-title">Đã gửi hồ sơ vay</h2>
+        <p class="intro">Hồ sơ đang chờ thẩm định. Bạn có thể theo dõi kết quả trong mục Khoản vay.</p>
+        <div class="footer"><button type="button" class="secondary" id="new-preview">Thử lại từ đầu</button></div>
+      </section>
+    </article>
+  </main>
+  <script>
+    const element = (id) => document.getElementById(id);
+    const asset = element('asset-description');
+    const assetMessage = element('asset-message');
+    const faceMessage = element('face-message');
+    const verify = element('verify-face');
+    const submit = element('submit-loan');
+    const back = element('back-button');
+    const purpose = element('loan-purpose');
+    const loanMessage = element('loan-message');
+    const maxPhotos = 5;
+    const photos = [];
+    let step = 1;
+    let faceTimer;
+    let submitTimer;
+
+    function showStep(next) {
+      step = next;
+      document.querySelectorAll('.screen').forEach((screen) => {
+        screen.hidden = screen.id !== 'step-' + step;
+      });
+      document.querySelectorAll('[data-step]').forEach((item) => {
+        const itemStep = Number(item.dataset.step);
+        if (itemStep === step) item.setAttribute('aria-current', 'step');
+        else item.removeAttribute('aria-current');
+        item.toggleAttribute('data-complete', itemStep < step);
+      });
+      back.hidden = step !== 2 && step !== 3;
+      element('progress').hidden = step === 4;
+      element('add-sample').hidden = step !== 2;
+      element('simulate-mismatch').hidden = step !== 1;
+      element('simulate-no-ekyc').hidden = step !== 1;
+      element('step-' + step).querySelector('h2').focus({ preventScroll: true });
+      element('step-' + step).scrollIntoView({ block: 'nearest' });
+    }
+
+    function runScan(result) {
+      clearTimeout(faceTimer);
+      verify.disabled = true;
+      verify.textContent = 'Đang đối chiếu…';
+      faceMessage.textContent = '';
+      element('open-ekyc').hidden = true;
+      faceTimer = setTimeout(() => {
+        verify.disabled = false;
+        verify.textContent = 'Xác thực lại';
+        if (result === 'mismatch') {
+          faceMessage.textContent = 'Khuôn mặt chưa khớp. Hãy nhìn thẳng và thử lại ở nơi đủ sáng.';
+          verify.focus();
+        } else if (result === 'no-ekyc') {
+          faceMessage.textContent = 'Bạn cần hoàn tất eKYC trước khi đăng ký vay.';
+          verify.hidden = true;
+          element('open-ekyc').hidden = false;
+          element('open-ekyc').focus();
+        } else {
+          showStep(2);
+        }
+      }, 500);
+    }
+
+    function photoTile(photo, index, editable) {
+      const tile = document.createElement('figure');
+      tile.className = 'photo';
+      if (photo.url) {
+        const image = document.createElement('img');
+        image.src = photo.url;
+        image.alt = 'Ảnh tài sản ' + (index + 1);
+        tile.append(image);
+      } else {
+        const placeholder = document.createElement('div');
+        placeholder.className = 'sample';
+        placeholder.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#image-icon"/></svg>';
+        tile.append(placeholder);
+      }
+      const caption = document.createElement('figcaption');
+      caption.textContent = (photo.url ? 'Ảnh ' : 'Ảnh mẫu ') + (index + 1);
+      tile.append(caption);
+      if (editable) {
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'text-button';
+        remove.textContent = 'Xóa ảnh';
+        remove.setAttribute('aria-label', 'Xóa ảnh ' + (index + 1));
+        remove.addEventListener('click', () => {
+          const [removed] = photos.splice(index, 1);
+          if (removed.url) URL.revokeObjectURL(removed.url);
+          renderPhotos();
+          element('take-photo').focus();
+        });
+        tile.append(remove);
+      }
+      return tile;
+    }
+
+    function renderPhotos() {
+      element('photo-list').replaceChildren(...photos.map((photo, index) => photoTile(photo, index, true)));
+      element('review-photos').replaceChildren(...photos.map((photo, index) => photoTile(photo, index, false)));
+      element('photo-count').textContent = photos.length + '/' + maxPhotos + ' ảnh';
+      ['take-photo', 'pick-photos', 'add-sample'].forEach((id) => {
+        element(id).disabled = photos.length >= maxPhotos;
+      });
+    }
+
+    function addFiles(files) {
+      const images = [...files].filter((file) => file.type.startsWith('image/'));
+      const slots = maxPhotos - photos.length;
+      images.slice(0, slots).forEach((file) => photos.push({ url: URL.createObjectURL(file) }));
+      assetMessage.textContent = images.length > slots
+        ? 'Chỉ giữ tối đa 5 ảnh. Bạn có thể xóa ảnh để thêm ảnh khác.'
+        : images.length !== files.length ? 'Vui lòng chọn tệp hình ảnh.' : '';
+      renderPhotos();
+    }
+
+    function resetPreview() {
+      clearTimeout(faceTimer);
+      clearTimeout(submitTimer);
+      photos.forEach((photo) => { if (photo.url) URL.revokeObjectURL(photo.url); });
+      photos.length = 0;
+      element('step-2').reset();
+      element('step-3').reset();
+      asset.removeAttribute('aria-invalid');
+      assetMessage.textContent = '';
+      faceMessage.textContent = '';
+      loanMessage.textContent = '';
+      purpose.removeAttribute('aria-invalid');
+      verify.hidden = false;
+      verify.disabled = false;
+      verify.textContent = 'Bắt đầu xác thực';
+      submit.disabled = false;
+      back.disabled = false;
+      element('edit-assets').disabled = false;
+      submit.textContent = 'Gửi hồ sơ vay';
+      element('open-ekyc').hidden = true;
+      renderPhotos();
+      showStep(1);
+    }
+
+    verify.addEventListener('click', () => runScan('success'));
+    element('simulate-mismatch').addEventListener('click', () => {
+      verify.hidden = false;
+      runScan('mismatch');
+    });
+    element('simulate-no-ekyc').addEventListener('click', () => runScan('no-ekyc'));
+    element('open-ekyc').addEventListener('click', () => {
+      faceMessage.textContent = 'Bản thử dừng ở đây. Trong app, nút này sẽ mở luồng eKYC.';
+    });
+    back.addEventListener('click', () => showStep(step - 1));
+    element('edit-assets').addEventListener('click', () => showStep(2));
+    element('reset-preview').addEventListener('click', resetPreview);
+    element('new-preview').addEventListener('click', resetPreview);
+    element('take-photo').addEventListener('click', () => element('camera-input').click());
+    element('pick-photos').addEventListener('click', () => element('gallery-input').click());
+    ['camera-input', 'gallery-input'].forEach((id) => {
+      element(id).addEventListener('change', (event) => {
+        addFiles(event.target.files);
+        event.target.value = '';
+      });
+    });
+    element('add-sample').addEventListener('click', () => {
+      if (photos.length >= maxPhotos) return;
+      photos.push({ url: null });
+      assetMessage.textContent = '';
+      renderPhotos();
+    });
+    asset.addEventListener('input', () => {
+      if (!asset.hasAttribute('aria-invalid')) return;
+      asset.removeAttribute('aria-invalid');
+      assetMessage.textContent = '';
+    });
+    element('step-2').addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (asset.value.trim().length < 3) {
+        asset.setAttribute('aria-invalid', 'true');
+        assetMessage.textContent = 'Nhập mô tả tài sản ít nhất 3 ký tự.';
+        asset.focus();
+      } else if (!photos.length) {
+        assetMessage.textContent = 'Thêm ít nhất một ảnh tài sản để tiếp tục.';
+        element('take-photo').focus();
+      } else {
+        assetMessage.textContent = '';
+        element('review-description').textContent = asset.value.trim();
+        showStep(3);
+      }
+    });
+    purpose.addEventListener('input', () => {
+      purpose.removeAttribute('aria-invalid');
+      loanMessage.textContent = '';
+    });
+    element('step-3').addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      if (purpose.value.trim().length < 2) {
+        purpose.setAttribute('aria-invalid', 'true');
+        loanMessage.textContent = 'Nhập mục đích vay ít nhất 2 ký tự.';
+        purpose.focus();
+        return;
+      }
+      submit.disabled = true;
+      back.disabled = true;
+      element('edit-assets').disabled = true;
+      submit.textContent = 'Đang gửi hồ sơ…';
+      submitTimer = setTimeout(() => {
+        submit.disabled = false;
+        back.disabled = false;
+        element('edit-assets').disabled = false;
+        submit.textContent = 'Gửi hồ sơ vay';
+        if (step === 3) showStep(4);
+      }, 450);
+    });
+  </script>
+</body>
+</html>

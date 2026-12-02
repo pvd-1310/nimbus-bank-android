@@ -3,7 +3,6 @@ package com.example.final_term;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -31,6 +30,7 @@ import com.example.final_term.data.ReadModels;
 import com.example.final_term.navigation.BottomNavigationBinder;
 import com.example.final_term.navigation.RootViewModel;
 import com.example.final_term.databinding.ActivityMainBinding;
+import com.example.final_term.ui.common.FullscreenInsets;
 
 import java.util.List;
 
@@ -62,7 +62,7 @@ public class MainActivity extends AppCompatActivity {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
                     | WindowInsetsCompat.Type.displayCutout());
             Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
-            boolean imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime()) || ime.bottom > 0;
+            boolean imeVisible = FullscreenInsets.isKeyboardVisible(insets);
             v.setPadding(systemBars.left, systemBars.top, systemBars.right,
                     Math.max(systemBars.bottom, ime.bottom));
             if (imeVisible != keyboardVisible) {
@@ -71,15 +71,7 @@ public class MainActivity extends AppCompatActivity {
                     syncBottomNavigation(navController.getCurrentDestination().getId());
                 }
             }
-            if (imeVisible) {
-                v.post(() -> {
-                    View focused = getCurrentFocus();
-                    if (focused != null) {
-                        focused.requestRectangleOnScreen(
-                                new Rect(0, 0, focused.getWidth(), focused.getHeight()), false);
-                    }
-                });
-            }
+            if (imeVisible) FullscreenInsets.revealFocusedView(v);
             return insets;
         });
 

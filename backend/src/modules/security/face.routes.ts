@@ -5,6 +5,8 @@ import express, {
 } from "express";
 import type { AppDependencies } from "../../core/http.js";
 import { check } from "../../shared/errors.js";
+import { id } from "../../shared/validation.js";
+import { verifyLoanFace } from "../accounts/products.routes.js";
 import { maxImageBytes } from "./face.js";
 
 let uploads = 0;
@@ -64,5 +66,8 @@ export function registerFaceStepUp(app: Express, d: AppDependencies) {
         ...photo(req),
       ),
     );
+  });
+  app.post("/loans/:requestId/face", limitUploads, rawPhoto, async (req, res) => {
+    res.json(await verifyLoanFace(d, res.locals.actor, id.parse(req.params.requestId), ...photo(req)));
   });
 }
