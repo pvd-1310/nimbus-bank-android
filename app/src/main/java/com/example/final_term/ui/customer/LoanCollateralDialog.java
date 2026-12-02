@@ -226,7 +226,7 @@ public final class LoanCollateralDialog extends DialogFragment {
         Window window = requireDialog().getWindow();
         if (window != null && getView() != null && !insetsApplied) {
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            FullscreenInsets.apply(window, getView(), actions);
+            FullscreenInsets.apply(window, getView());
             insetsApplied = true;
         }
         requireDialog().setOnKeyListener((dialog, key, event) -> {

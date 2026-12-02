@@ -37,4 +37,16 @@ public class TransactionHistoryFilterTest {
         assertEquals("Rút tiền · Thất bại", ReadSummaryFormatter.transactionTitle(failed));
         assertTrue(!ReadSummaryFormatter.transactionTitle(settled).contains("mô phỏng"));
     }
+
+    @Test public void sortsNewestFirstWithNullTimestampsLast() {
+        ReadModels.TransactionSummary oldest = new ReadModels.TransactionSummary("tx-1", "a", "CREDIT", "VND", 100, "SETTLED", new Timestamp(1000L, 0));
+        ReadModels.TransactionSummary middle = new ReadModels.TransactionSummary("tx-2", "a", "CREDIT", "VND", 100, "SETTLED", new Timestamp(2000L, 0));
+        ReadModels.TransactionSummary newest = new ReadModels.TransactionSummary("tx-3", "a", "CREDIT", "VND", 100, "SETTLED", new Timestamp(3000L, 500));
+        ReadModels.TransactionSummary noTime = new ReadModels.TransactionSummary("tx-0", "a", "CREDIT", "VND", 100, "SETTLED", (Timestamp) null);
+
+        List<ReadModels.TransactionSummary> sorted = TransactionHistoryFilter.apply(
+                Arrays.asList(oldest, noTime, newest, middle), "", "ALL", "ALL", "", null, null);
+        assertEquals(Arrays.asList("tx-3", "tx-2", "tx-1", "tx-0"),
+                Arrays.asList(sorted.get(0).id, sorted.get(1).id, sorted.get(2).id, sorted.get(3).id));
+    }
 }

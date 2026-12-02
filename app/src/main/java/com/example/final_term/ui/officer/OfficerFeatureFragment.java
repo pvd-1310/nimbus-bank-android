@@ -90,6 +90,7 @@ public final class OfficerFeatureFragment extends Fragment {
 
     private void setupFeatureContent(String title, BackendApiClient api) {
         binding.itemsContainer.removeAllViews();
+        binding.topActionButton.setVisibility(View.GONE);
 
         if (title.contains("eKYC")) {
             renderEkycQueue(api);
@@ -190,32 +191,83 @@ public final class OfficerFeatureFragment extends Fragment {
                             }
                             String collateral = item.optString("collateral");
                             if (!collateral.isEmpty()) {
+                                View divider = new View(requireContext());
+                                divider.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.glass_border_subtle));
+                                LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+                                divLp.topMargin = dp(8);
+                                divLp.bottomMargin = dp(8);
+                                card.addView(divider, divLp);
+
+                                TextView collateralLabel = new TextView(requireContext());
+                                collateralLabel.setText("Tài sản thế chấp");
+                                collateralLabel.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink_muted));
+                                collateralLabel.setTextSize(12.5f);
+                                card.addView(collateralLabel);
+
                                 TextView details = new TextView(requireContext());
-                                details.setText("Tài sản thế chấp\n" + collateral);
+                                details.setText(collateral);
                                 details.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink));
+                                details.setTextSize(13.5f);
+                                details.setPadding(0, dp(4), 0, 0);
                                 card.addView(details);
                             }
+
+                            LinearLayout container = new LinearLayout(requireContext());
+                            container.setOrientation(LinearLayout.VERTICAL);
+                            container.setPadding(0, dp(4), 0, dp(4));
+                            container.addView(card);
+
                             JSONArray photos = item.optJSONArray("photoIds");
-                            if (photos != null) {
-                                for (int index = 0; index < photos.length(); index++) {
-                                    int photoIndex = index;
-                                    com.google.android.material.button.MaterialButton photo =
-                                            new com.google.android.material.button.MaterialButton(requireContext());
-                                    photo.setText("Xem ảnh tài sản " + (index + 1));
-                                    photo.setOnClickListener(view -> showLoanPhoto(api, id, photoIndex));
-                                    card.addView(photo);
+                            int photoCount = photos != null ? photos.length() : 0;
+                            final java.util.Map<Integer, byte[]> cachedBytes = new java.util.HashMap<>();
+                            final List<Bitmap> previewBitmaps = new ArrayList<>();
+                            final boolean[] dialogDismissed = { false };
+
+                            if (photoCount > 0) {
+                                TextView photoHeader = new TextView(requireContext());
+                                photoHeader.setText("Ảnh tài sản thế chấp (" + photoCount + " ảnh)");
+                                photoHeader.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink));
+                                photoHeader.setTextSize(14f);
+                                photoHeader.setTypeface(null, android.graphics.Typeface.BOLD);
+                                LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                                headerLp.topMargin = dp(16);
+                                headerLp.bottomMargin = dp(4);
+                                container.addView(photoHeader, headerLp);
+
+                                for (int index = 0; index < photoCount; index++) {
+                                    String label = "Ảnh tài sản " + (index + 1);
+                                    String endpointPath = "/officer/loans/" + android.net.Uri.encode(id) + "/collateral/" + index;
+                                    addInlinePhotoPreviewCard(
+                                            container,
+                                            api,
+                                            endpointPath,
+                                            label,
+                                            cachedBytes,
+                                            index,
+                                            previewBitmaps,
+                                            dialogDismissed);
                                 }
                             }
-                            ScrollView wrapper = new ScrollView(requireContext());
-                            wrapper.setPadding(dp(16), dp(6), dp(16), 0);
-                            wrapper.addView(card);
 
-                            new com.example.final_term.ui.common.ThemedDialogBuilder(requireContext())
-                                    .setTitle("Thẩm định hồ sơ vay")
-                                    .setView(wrapper)
-                                    .setNegativeButton("Từ chối", (d, w) -> reviewLoanApplication(api, id, "REJECTED"))
-                                    .setPositiveButton("Duyệt", (d, w) -> reviewLoanApplication(api, id, "APPROVED"))
-                                    .show();
+                            androidx.appcompat.app.AlertDialog reviewDialog =
+                                    new com.example.final_term.ui.common.ThemedDialogBuilder(requireContext())
+                                            .setTitle("Thẩm định hồ sơ vay")
+                                            .setView(container)
+                                            .setNegativeButton("Từ chối", (d, w) -> reviewLoanApplication(api, id, "REJECTED"))
+                                            .setPositiveButton("Duyệt", (d, w) -> reviewLoanApplication(api, id, "APPROVED"))
+                                            .setNeutralButton("Đóng", null)
+                                            .create();
+                            reviewDialog.setOnDismissListener(d -> {
+                                dialogDismissed[0] = true;
+                                for (Bitmap bm : previewBitmaps) {
+                                    if (bm != null && !bm.isRecycled()) bm.recycle();
+                                }
+                                previewBitmaps.clear();
+                                cachedBytes.clear();
+                            });
+                            reviewDialog.show();
                         });
                         binding.itemsContainer.addView(row);
                     }
@@ -224,39 +276,6 @@ public final class OfficerFeatureFragment extends Fragment {
                 }
             });
         });
-    }
-
-    private void showLoanPhoto(BackendApiClient api, String loanId, int index) {
-        LinearLayout content = new LinearLayout(requireContext());
-        content.setOrientation(LinearLayout.VERTICAL);
-        TextView loading = new TextView(requireContext());
-        loading.setText("Đang tải ảnh…");
-        content.addView(loading);
-        ImageView preview = new ImageView(requireContext());
-        preview.setAdjustViewBounds(true);
-        preview.setContentDescription("Ảnh tài sản " + (index + 1));
-        content.addView(preview);
-        androidx.appcompat.app.AlertDialog dialog = new com.example.final_term.ui.common.ThemedDialogBuilder(requireContext())
-                .setTitle("Ảnh tài sản " + (index + 1))
-                .setView(content)
-                .setNegativeButton("Đóng", null)
-                .show();
-        api.get("/officer/loans/" + android.net.Uri.encode(loanId) + "/collateral/" + index)
-                .onSuccessTask(result -> {
-                    if (result.statusCode != 200) throw new java.io.IOException("Cannot get photo");
-                    return api.downloadBytes(new JSONObject(result.body).getString("url"));
-                })
-                .addOnCompleteListener(task -> {
-                    if (!isAdded() || !dialog.isShowing()) return;
-                    byte[] bytes = task.isSuccessful() ? task.getResult() : null;
-                    Bitmap bitmap = bytes == null ? null : BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                    if (bitmap == null) {
-                        loading.setText("Không tải được ảnh tài sản.");
-                    } else {
-                        loading.setVisibility(View.GONE);
-                        preview.setImageBitmap(bitmap);
-                    }
-                });
     }
 
     private void reviewLoanApplication(BackendApiClient api, String id, String decision) {
@@ -612,114 +631,16 @@ public final class OfficerFeatureFragment extends Fragment {
                 JSONObject ref = storageRefs.optJSONObject(i);
                 final int photoIndex = ref == null ? i : ref.optInt("index", i);
                 String label = photoIndex < mediaNames.length ? mediaNames[photoIndex] : ("Ảnh " + (photoIndex + 1));
-
-                LinearLayout card = new LinearLayout(requireContext());
-                card.setOrientation(LinearLayout.VERTICAL);
-                card.setPadding(dp(12), dp(12), dp(12), dp(12));
-                card.setBackgroundResource(R.drawable.glass_panel_card);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.topMargin = dp(10);
-                card.setLayoutParams(lp);
-                card.setClickable(true);
-                card.setFocusable(true);
-
-                LinearLayout headerRow = new LinearLayout(requireContext());
-                headerRow.setOrientation(LinearLayout.HORIZONTAL);
-                headerRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
-
-                ImageView photoIcon = new ImageView(requireContext());
-                photoIcon.setImageResource(R.drawable.ic_photo_library);
-                photoIcon.setColorFilter(ContextCompat.getColor(requireContext(), R.color.navy));
-                LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(18), dp(18));
-                iconLp.setMarginEnd(dp(8));
-                headerRow.addView(photoIcon, iconLp);
-
-                TextView photoLabel = new TextView(requireContext());
-                photoLabel.setText(label);
-                photoLabel.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink));
-                photoLabel.setTextSize(13.5f);
-                photoLabel.setTypeface(null, android.graphics.Typeface.BOLD);
-                headerRow.addView(photoLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-                TextView zoomHint = new TextView(requireContext());
-                zoomHint.setText("Phóng to ›");
-                zoomHint.setTextColor(ContextCompat.getColor(requireContext(), R.color.navy));
-                zoomHint.setTextSize(12.5f);
-                zoomHint.setTypeface(null, android.graphics.Typeface.BOLD);
-                headerRow.addView(zoomHint);
-                card.addView(headerRow);
-
-                android.widget.FrameLayout previewFrame = new android.widget.FrameLayout(requireContext());
-                previewFrame.setBackgroundResource(R.drawable.glass_panel_soft);
-                LinearLayout.LayoutParams frameLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(156));
-                frameLp.topMargin = dp(8);
-                previewFrame.setLayoutParams(frameLp);
-
-                ImageView previewImage = new ImageView(requireContext());
-                previewImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                previewImage.setContentDescription(label);
-                previewImage.setVisibility(View.GONE);
-                previewFrame.addView(previewImage, new android.widget.FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-                android.widget.ProgressBar loadingSpinner = new android.widget.ProgressBar(requireContext());
-                android.widget.FrameLayout.LayoutParams spinLp = new android.widget.FrameLayout.LayoutParams(
-                        dp(28), dp(28), android.view.Gravity.CENTER);
-                previewFrame.addView(loadingSpinner, spinLp);
-
-                TextView previewStatus = new TextView(requireContext());
-                previewStatus.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink_muted));
-                previewStatus.setTextSize(12f);
-                previewStatus.setGravity(android.view.Gravity.CENTER);
-                previewStatus.setPadding(dp(12), dp(12), dp(12), dp(12));
-                previewStatus.setVisibility(View.GONE);
-                previewFrame.addView(previewStatus, new android.widget.FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-                card.addView(previewFrame);
-                evidenceContainer.addView(card);
-
-                Runnable loadPreview = () -> {
-                    loadingSpinner.setVisibility(View.VISIBLE);
-                    previewStatus.setVisibility(View.GONE);
-                    previewImage.setVisibility(View.GONE);
-                    loadEvidenceBytes(api, id, photoIndex, new EvidenceBytesCallback() {
-                        @Override public void onSuccess(byte[] bytes) {
-                            if (dialogDismissed[0] || !isAdded()) return;
-                            cachedBytes.put(photoIndex, bytes);
-                            Bitmap thumb = decodeSampledBitmap(bytes, 720);
-                            loadingSpinner.setVisibility(View.GONE);
-                            if (thumb == null) {
-                                previewStatus.setText("Không đọc được ảnh.");
-                                previewStatus.setVisibility(View.VISIBLE);
-                                return;
-                            }
-                            previewBitmaps.add(thumb);
-                            previewImage.setImageBitmap(thumb);
-                            previewImage.setVisibility(View.VISIBLE);
-                        }
-
-                        @Override public void onError(String message) {
-                            if (dialogDismissed[0] || !isAdded()) return;
-                            loadingSpinner.setVisibility(View.GONE);
-                            previewStatus.setText(message);
-                            previewStatus.setVisibility(View.VISIBLE);
-                        }
-                    });
-                };
-
-                loadPreview.run();
-
-                card.setOnClickListener(v -> {
-                    byte[] bytes = cachedBytes.get(photoIndex);
-                    if (bytes != null) {
-                        showFullEvidencePhotoDialog(label, bytes);
-                    } else if (loadingSpinner.getVisibility() != View.VISIBLE) {
-                        loadPreview.run();
-                    }
-                });
+                String endpointPath = "/officer/ekyc/" + id + "/evidence/" + photoIndex;
+                addInlinePhotoPreviewCard(
+                        evidenceContainer,
+                        api,
+                        endpointPath,
+                        label,
+                        cachedBytes,
+                        photoIndex,
+                        previewBitmaps,
+                        dialogDismissed);
             }
         }
 
@@ -804,13 +725,131 @@ public final class OfficerFeatureFragment extends Fragment {
         } catch (Exception ignored) { }
     }
 
+    private void addInlinePhotoPreviewCard(
+            LinearLayout container,
+            BackendApiClient api,
+            String endpointPath,
+            String label,
+            java.util.Map<Integer, byte[]> cachedBytes,
+            int cacheKey,
+            List<Bitmap> previewBitmaps,
+            boolean[] dialogDismissed) {
+        LinearLayout card = new LinearLayout(requireContext());
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(12), dp(12), dp(12));
+        card.setBackgroundResource(R.drawable.glass_panel_card);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        card.setLayoutParams(lp);
+        card.setClickable(true);
+        card.setFocusable(true);
+
+        LinearLayout headerRow = new LinearLayout(requireContext());
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
+        ImageView photoIcon = new ImageView(requireContext());
+        photoIcon.setImageResource(R.drawable.ic_photo_library);
+        photoIcon.setColorFilter(ContextCompat.getColor(requireContext(), R.color.navy));
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        iconLp.setMarginEnd(dp(8));
+        headerRow.addView(photoIcon, iconLp);
+
+        TextView photoLabel = new TextView(requireContext());
+        photoLabel.setText(label);
+        photoLabel.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink));
+        photoLabel.setTextSize(13.5f);
+        photoLabel.setTypeface(null, android.graphics.Typeface.BOLD);
+        headerRow.addView(photoLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView zoomHint = new TextView(requireContext());
+        zoomHint.setText("Phóng to ›");
+        zoomHint.setTextColor(ContextCompat.getColor(requireContext(), R.color.navy));
+        zoomHint.setTextSize(12.5f);
+        zoomHint.setTypeface(null, android.graphics.Typeface.BOLD);
+        headerRow.addView(zoomHint);
+        card.addView(headerRow);
+
+        android.widget.FrameLayout previewFrame = new android.widget.FrameLayout(requireContext());
+        previewFrame.setBackgroundResource(R.drawable.glass_panel_soft);
+        LinearLayout.LayoutParams frameLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(156));
+        frameLp.topMargin = dp(8);
+        previewFrame.setLayoutParams(frameLp);
+
+        ImageView previewImage = new ImageView(requireContext());
+        previewImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        previewImage.setContentDescription(label);
+        previewImage.setVisibility(View.GONE);
+        previewFrame.addView(previewImage, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        android.widget.ProgressBar loadingSpinner = new android.widget.ProgressBar(requireContext());
+        android.widget.FrameLayout.LayoutParams spinLp = new android.widget.FrameLayout.LayoutParams(
+                dp(28), dp(28), android.view.Gravity.CENTER);
+        previewFrame.addView(loadingSpinner, spinLp);
+
+        TextView previewStatus = new TextView(requireContext());
+        previewStatus.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink_muted));
+        previewStatus.setTextSize(12f);
+        previewStatus.setGravity(android.view.Gravity.CENTER);
+        previewStatus.setPadding(dp(12), dp(12), dp(12), dp(12));
+        previewStatus.setVisibility(View.GONE);
+        previewFrame.addView(previewStatus, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        card.addView(previewFrame);
+        container.addView(card);
+
+        Runnable loadPreview = () -> {
+            loadingSpinner.setVisibility(View.VISIBLE);
+            previewStatus.setVisibility(View.GONE);
+            previewImage.setVisibility(View.GONE);
+            loadRemoteImageBytes(api, endpointPath, new EvidenceBytesCallback() {
+                @Override public void onSuccess(byte[] bytes) {
+                    if (dialogDismissed[0] || !isAdded()) return;
+                    cachedBytes.put(cacheKey, bytes);
+                    Bitmap thumb = decodeSampledBitmap(bytes, 720);
+                    loadingSpinner.setVisibility(View.GONE);
+                    if (thumb == null) {
+                        previewStatus.setText("Không đọc được ảnh.");
+                        previewStatus.setVisibility(View.VISIBLE);
+                        return;
+                    }
+                    previewBitmaps.add(thumb);
+                    previewImage.setImageBitmap(thumb);
+                    previewImage.setVisibility(View.VISIBLE);
+                }
+
+                @Override public void onError(String message) {
+                    if (dialogDismissed[0] || !isAdded()) return;
+                    loadingSpinner.setVisibility(View.GONE);
+                    previewStatus.setText(message);
+                    previewStatus.setVisibility(View.VISIBLE);
+                }
+            });
+        };
+
+        loadPreview.run();
+
+        card.setOnClickListener(v -> {
+            byte[] bytes = cachedBytes.get(cacheKey);
+            if (bytes != null) {
+                showFullEvidencePhotoDialog(label, bytes);
+            } else if (loadingSpinner.getVisibility() != View.VISIBLE) {
+                loadPreview.run();
+            }
+        });
+    }
+
     private interface EvidenceBytesCallback {
         void onSuccess(byte[] bytes);
         void onError(String message);
     }
 
-    private void loadEvidenceBytes(BackendApiClient api, String requestId, int index, EvidenceBytesCallback cb) {
-        api.get("/officer/ekyc/" + requestId + "/evidence/" + index).addOnCompleteListener(urlTask -> {
+    private void loadRemoteImageBytes(BackendApiClient api, String endpointPath, EvidenceBytesCallback cb) {
+        api.get(endpointPath).addOnCompleteListener(urlTask -> {
             if (!isAdded()) return;
             requireActivity().runOnUiThread(() -> {
                 if (!urlTask.isSuccessful() || urlTask.getResult() == null) {
@@ -1145,8 +1184,10 @@ public final class OfficerFeatureFragment extends Fragment {
 
     private void renderRatePolicies(BackendApiClient api) {
         binding.filterScroll.setVisibility(View.GONE);
-        binding.actionButton.setVisibility(View.VISIBLE);
-        binding.actionButton.setText("Cập nhật chính sách lãi suất");
+        binding.actionButton.setVisibility(View.GONE);
+        binding.topActionButton.setVisibility(View.VISIBLE);
+        binding.topActionButton.setText("Cập nhật chính sách lãi suất");
+        binding.topActionButton.setOnClickListener(v -> Navigation.findNavController(v).navigate(R.id.ratePolicyEditor));
 
         var current = binding;
         int generation = ++ratePolicyLoadGeneration;
@@ -1172,7 +1213,7 @@ public final class OfficerFeatureFragment extends Fragment {
                 if (statusCode == 403) {
                     current.statusText
                             .setText("Tài khoản chưa được cấp quyền quản lý lãi suất. Vui lòng liên hệ quản trị viên.");
-                    current.actionButton.setVisibility(View.GONE);
+                    current.topActionButton.setVisibility(View.GONE);
                     return;
                 }
                 if (statusCode != 200)
@@ -1182,49 +1223,132 @@ public final class OfficerFeatureFragment extends Fragment {
                 for (int i = 0; i < items.length(); i++)
                     policies.add(items.getJSONObject(i));
                 policies.sort((left, right) -> {
-                    int byEffectiveDate = Long.compare(left.optLong("effectiveFrom"), right.optLong("effectiveFrom"));
+                    int byEffectiveDate = Long.compare(right.optLong("effectiveFrom"), left.optLong("effectiveFrom"));
                     if (byEffectiveDate != 0)
                         return byEffectiveDate;
-                    int byType = left.optString("rateType").compareTo(right.optString("rateType"));
-                    return byType != 0 ? byType : Integer.compare(left.optInt("version"), right.optInt("version"));
+                    int byCreatedAt = Long.compare(right.optLong("createdAt"), left.optLong("createdAt"));
+                    if (byCreatedAt != 0)
+                        return byCreatedAt;
+                    int byVersion = Integer.compare(right.optInt("version"), left.optInt("version"));
+                    if (byVersion != 0)
+                        return byVersion;
+                    return left.optString("rateType").compareTo(right.optString("rateType"));
                 });
+                java.text.SimpleDateFormat dateFormat = new java.text.SimpleDateFormat(
+                        "dd/MM/yyyy", java.util.Locale.getDefault());
                 for (JSONObject policy : policies) {
                     int bps = policy.getInt("annualRateBasisPoints");
                     String rateType = policy.optString("rateType", "SAVINGS");
                     String state = policy.optString("status");
                     String rateName = "LOAN".equals(rateType) ? "Lãi vay" : "Lãi suất tiết kiệm";
-                    String reason = policy.optString("reason", "");
-                    String creator = policy.optString("createdBy", "");
-                    addRatePolicyCard(rateName, bps / 100.0 + "% / năm",
-                            "Biểu lãi suất #" + policy.optInt("version") + (reason.isEmpty() ? "" : " · " + reason)
-                                    + (creator.isEmpty() ? "" : "\nNgười cập nhật: " + creator),
-                            ("CURRENT".equals(state) ? "Đang áp dụng"
-                                    : "SCHEDULED".equals(state) ? "Sắp áp dụng" : "Đã kết thúc")
-                                    + " · Hiệu lực từ "
-                                    + new java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault())
-                                            .format(new java.util.Date(policy.optLong("effectiveFrom"))));
+                    String reason = policy.optString("reason", "").trim();
+                    String creator = policy.optString("createdBy", "").trim();
+                    String rateText = String.format(java.util.Locale.US, "%.2f%% / năm", bps / 100.0);
+                    String effectiveDate = dateFormat.format(new java.util.Date(policy.optLong("effectiveFrom")));
+                    addRatePolicyCard(
+                            rateName,
+                            rateText,
+                            state,
+                            policy.optInt("version"),
+                            effectiveDate,
+                            reason,
+                            creator);
                 }
                 current.statusText.setText(items.length() == 0 ? "Chưa có chính sách lãi suất."
-                        : "Danh sách chính sách lãi suất đã được cập nhật.");
+                        : "Danh sách chính sách lãi suất (" + policies.size() + " mục · mới nhất ở trên)");
             } catch (JSONException error) {
                 current.statusText.setText("Không tải được chính sách lãi suất. Chạm để thử lại.");
             }
         });
-
-        binding.actionButton.setOnClickListener(v -> Navigation.findNavController(v).navigate(R.id.ratePolicyEditor));
     }
 
-    private void addRatePolicyCard(String title, String rateStr, String version, String effective) {
-        View card = LayoutInflater.from(requireContext()).inflate(R.layout.item_transaction_row, binding.itemsContainer,
-                false);
-        TextView titleTv = card.findViewById(R.id.title_text);
-        TextView subtitleTv = card.findViewById(R.id.subtitle_text);
-        TextView amountTv = card.findViewById(R.id.amount_text);
+    private void addRatePolicyCard(
+            String title,
+            String rateStr,
+            String state,
+            int version,
+            String effectiveDate,
+            String reason,
+            String creator) {
+        LinearLayout card = new LinearLayout(requireContext());
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundResource(R.drawable.glass_panel_card);
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardLp.bottomMargin = dp(10);
+        card.setLayoutParams(cardLp);
 
+        LinearLayout topRow = new LinearLayout(requireContext());
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
+        TextView titleTv = new TextView(requireContext());
         titleTv.setText(title);
-        subtitleTv.setText(version + " · " + effective);
-        amountTv.setText(rateStr);
-        amountTv.setTextColor(ContextCompat.getColor(requireContext(), R.color.navy));
+        titleTv.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink));
+        titleTv.setTextSize(15f);
+        titleTv.setTypeface(null, android.graphics.Typeface.BOLD);
+        topRow.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView rateTv = new TextView(requireContext());
+        rateTv.setText(rateStr);
+        rateTv.setTextColor(ContextCompat.getColor(requireContext(), R.color.navy_deep));
+        rateTv.setTextSize(16f);
+        rateTv.setTypeface(null, android.graphics.Typeface.BOLD);
+        topRow.addView(rateTv);
+        card.addView(topRow);
+
+        LinearLayout metaRow = new LinearLayout(requireContext());
+        metaRow.setOrientation(LinearLayout.HORIZONTAL);
+        metaRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        metaLp.topMargin = dp(8);
+        metaRow.setLayoutParams(metaLp);
+
+        TextView badgeTv = new TextView(requireContext());
+        String statusText = "CURRENT".equals(state) ? "Đang áp dụng"
+                : "SCHEDULED".equals(state) ? "Sắp áp dụng" : "Đã kết thúc";
+        int badgeColor = "CURRENT".equals(state) ? R.color.success
+                : "SCHEDULED".equals(state) ? R.color.warning : R.color.ink_muted;
+        badgeTv.setText(statusText);
+        badgeTv.setTextColor(ContextCompat.getColor(requireContext(), badgeColor));
+        badgeTv.setTextSize(11.5f);
+        badgeTv.setTypeface(null, android.graphics.Typeface.BOLD);
+        badgeTv.setBackgroundResource(R.drawable.glass_pill_bg);
+        badgeTv.setPadding(dp(10), dp(4), dp(10), dp(4));
+        metaRow.addView(badgeTv);
+
+        TextView effectiveTv = new TextView(requireContext());
+        effectiveTv.setText("Biểu #" + version + " · Hiệu lực " + effectiveDate);
+        effectiveTv.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink_muted));
+        effectiveTv.setTextSize(12.5f);
+        LinearLayout.LayoutParams effLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        effLp.setMarginStart(dp(8));
+        metaRow.addView(effectiveTv, effLp);
+        card.addView(metaRow);
+
+        if (!reason.isEmpty()) {
+            TextView reasonTv = new TextView(requireContext());
+            reasonTv.setText("Lý do: " + reason);
+            reasonTv.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink));
+            reasonTv.setTextSize(13f);
+            LinearLayout.LayoutParams reasonLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            reasonLp.topMargin = dp(8);
+            card.addView(reasonTv, reasonLp);
+        }
+
+        if (!creator.isEmpty()) {
+            TextView creatorTv = new TextView(requireContext());
+            creatorTv.setText("Người cập nhật: " + creator);
+            creatorTv.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink_muted));
+            creatorTv.setTextSize(12f);
+            LinearLayout.LayoutParams creatorLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            creatorLp.topMargin = dp(4);
+            card.addView(creatorTv, creatorLp);
+        }
 
         binding.itemsContainer.addView(card);
     }

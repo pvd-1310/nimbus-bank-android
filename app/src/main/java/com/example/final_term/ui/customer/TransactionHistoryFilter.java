@@ -35,6 +35,14 @@ public final class TransactionHistoryFilter {
             boolean dateMatch = (from == null || timestamp >= from) && (to == null || timestamp <= to);
             if (text && typeMatch && statusMatch && accountMatch && dateMatch) result.add(item);
         }
+        result.sort((a, b) -> {
+            if (a.createdAt == null && b.createdAt == null) return 0;
+            if (a.createdAt == null) return 1;
+            if (b.createdAt == null) return -1;
+            int cmp = Long.compare(b.createdAt.getSeconds(), a.createdAt.getSeconds());
+            if (cmp != 0) return cmp;
+            return Integer.compare(b.createdAt.getNanoseconds(), a.createdAt.getNanoseconds());
+        });
         return result;
     }
 }

@@ -47,7 +47,7 @@ public final class RatePolicyEditorFragment extends Fragment {
 
     @Override public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         loadingOverlay = new TransactionLoadingOverlay(
-                view.findViewById(R.id.processing_overlay_root),
+                view.findViewById(R.id.processing_overlay),
                 view.findViewById(R.id.rate_policy_content_layer));
         rateTypeSpinner = view.findViewById(R.id.rate_type_spinner);
         rateInput = view.findViewById(R.id.rate_input);
