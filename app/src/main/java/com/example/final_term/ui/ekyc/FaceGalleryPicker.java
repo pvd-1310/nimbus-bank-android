@@ -49,14 +49,15 @@ public final class FaceGalleryPicker {
         picker.launch("image/*");
     }
 
-    private void process(Uri uri) {
-        Tasks.call(IMAGE_WORK, () -> encode(uri))
+    public void process(Uri uri) {
+        android.content.ContentResolver resolver = fragment.requireContext().getContentResolver();
+        Tasks.call(IMAGE_WORK, () -> encode(resolver, uri))
                 .addOnSuccessListener(selected::accept)
                 .addOnFailureListener(error -> failed.accept("Không đọc được ảnh. Vui lòng chọn ảnh khác."));
     }
 
-    private byte[] encode(Uri uri) throws IOException {
-        Bitmap bitmap = decode(uri);
+    private byte[] encode(android.content.ContentResolver resolver, Uri uri) throws IOException {
+        Bitmap bitmap = decode(resolver, uri);
         try {
             try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
                 if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 88, output)
@@ -70,9 +71,9 @@ public final class FaceGalleryPicker {
         }
     }
 
-    private Bitmap decode(Uri uri) throws IOException {
+    private Bitmap decode(android.content.ContentResolver resolver, Uri uri) throws IOException {
         if (Build.VERSION.SDK_INT >= 28) {
-            ImageDecoder.Source source = ImageDecoder.createSource(fragment.requireContext().getContentResolver(), uri);
+            ImageDecoder.Source source = ImageDecoder.createSource(resolver, uri);
             return ImageDecoder.decodeBitmap(source, (decoder, info, sourceInfo) -> {
                 int width = info.getSize().getWidth();
                 int height = info.getSize().getHeight();
@@ -82,7 +83,6 @@ public final class FaceGalleryPicker {
             });
         }
 
-        android.content.ContentResolver resolver = fragment.requireContext().getContentResolver();
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         try (InputStream input = resolver.openInputStream(uri)) {

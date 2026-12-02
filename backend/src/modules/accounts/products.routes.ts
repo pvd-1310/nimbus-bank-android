@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { randomUUID } from "node:crypto";
+import type { Actor } from "../auth/auth.types.js";
 import type { AppDependencies, Route } from "../../core/http.js";
 import type { Doc, Tx } from "../../core/store.js";
 import { digest, generateAccountNumber } from "../../shared/crypto.js";
@@ -8,6 +10,19 @@ import { mortgageSchedule, savingsElapsedDays, savingsMaturityInterest } from ".
 
 const DEFAULT_SAVINGS_BPS = 480;
 const DEFAULT_LOAN_BPS = 850;
+const MAX_COLLATERAL_PHOTOS = 5;
+
+async function loanIdentity(t: Tx, d: AppDependencies, actor: Actor) {
+  await d.bank.authorize(t, actor);
+  check(actor.role === "CUSTOMER", "FORBIDDEN", 403);
+  const head = await t.get("ekycCustomerHeads/" + actor.uid);
+  const record = head?.requestId && await t.get("ekycRequests/" + head.requestId);
+  const profile = await d.bank.linkedProfile(t, "customers", actor.uid);
+  const status = record?.customerUid === actor.uid ? record.reviewStatus : "NOT_SUBMITTED";
+  const verified = status === "VERIFIED" && profile?.kycStatus === "VERIFIED"
+    && (record.mode ?? "FULL_ID") === "FULL_ID";
+  return { status, verified };
+}
 
 async function activeBankRatePolicy(t: Tx, rateType: "SAVINGS" | "LOAN", now: number) {
   const policies = await t.list("ratePolicies", { rateType }, { limit: 1000 });
@@ -225,22 +240,88 @@ export function registerProductsRoutes(route: Route, d: AppDependencies) {
     });
   });
 
+  route("get", "/loans/eligibility", (a) =>
+    d.bank.read((t) => loanIdentity(t, d, a)),
+  );
+
+  route("post", "/loans/collateral/uploads", async (a, r) => {
+    const body = z.object({
+      requestId: id,
+      mime: z.literal("image/jpeg"),
+      bytes: z.number().int().min(3).max(5_000_000),
+    }).strict().parse(r.body);
+    const uploadId = randomUUID();
+    const applicationId = digest([a.uid, "LOAN_APP", body.requestId]).slice(0, 32);
+    const photo = { key: "ekyc/loan-collateral/" + applicationId + "/" + uploadId,
+      mime: body.mime, bytes: body.bytes };
+    const storage = d.s3;
+    await d.bank.store.run(async (t) => {
+      check((await loanIdentity(t, d, a)).verified, "LOAN_EKYC_REQUIRED", 409);
+      check(!await t.get("loanApplications/" + applicationId), "INVALID_STATE", 409);
+      check(storage, "LOAN_STORAGE_UNAVAILABLE", 503);
+      t.set("loanCollateralUploads/" + uploadId, {
+        ...photo, ownerUid: a.uid, applicationId, expiresAt: d.bank.now() + 3_600_000,
+      });
+    });
+    check(storage, "LOAN_STORAGE_UNAVAILABLE", 503);
+    return { id: uploadId, upload: await storage.upload(photo) };
+  });
+
+  route("get", "/officer/loans/:id/collateral/:index", async (a, r) => {
+    const applicationId = id.parse(r.params.id);
+    const index = z.coerce.number().int().min(0).max(MAX_COLLATERAL_PHOTOS - 1).parse(r.params.index);
+    const photo = await d.bank.read(async (t) => {
+      await d.bank.authorize(t, a, "CUSTOMER_ADMIN");
+      const application = await t.get("loanApplications/" + applicationId);
+      const photoId = application?.photoIds?.[index];
+      const image = photoId && await t.get("loanCollateralUploads/" + photoId);
+      check(image?.applicationId === applicationId && image.versionId, "NOT_FOUND", 404);
+      return { key: String(image.key), versionId: String(image.versionId),
+        mime: z.literal("image/jpeg").parse(image.mime), bytes: Number(image.bytes) };
+    });
+    check(d.s3, "LOAN_STORAGE_UNAVAILABLE", 503);
+    return { url: await d.s3.download(photo) };
+  });
+
   // 3. Loan Application (Customer)
-  route("post", "/loans/applications", (a, r) => {
+  route("post", "/loans/applications", async (a, r) => {
     const body = z.object({
       amountMinor: z.number().int().min(10_000_000).max(5_000_000_000),
       termMonths: z.union([z.literal(12), z.literal(24), z.literal(36), z.literal(60)]),
       paymentFrequency: z.enum(["MONTHLY", "BIWEEKLY"]),
       purpose: z.string().trim().min(2).max(200),
       requestId: id,
+      collateral: z.string().trim().min(3).max(500),
+      photoIds: z.array(id).min(1).max(MAX_COLLATERAL_PHOTOS)
+        .refine((ids) => new Set(ids).size === ids.length),
     }).strict().parse(r.body);
 
+    const appId = digest([a.uid, "LOAN_APP", body.requestId]).slice(0, 32);
+    const path = "loanApplications/" + appId;
+    const input = await d.bank.read(async (t) => {
+      await d.bank.authorize(t, a);
+      const existing = await t.get(path);
+      if (existing) return { existing };
+      check((await loanIdentity(t, d, a)).verified, "LOAN_EKYC_REQUIRED", 409);
+      const photos = await Promise.all(body.photoIds.map(async (photoId) => {
+        const photo = await t.get("loanCollateralUploads/" + photoId);
+        check(photo?.ownerUid === a.uid && photo.applicationId === appId
+          && photo.expiresAt > d.bank.now(), "INVALID_LOAN_PHOTO", 409);
+        return { key: String(photo.key), mime: z.literal("image/jpeg").parse(photo.mime),
+          bytes: Number(photo.bytes) };
+      }));
+      return { photos };
+    });
+    if (input.existing) return input.existing;
+    const storage = d.s3;
+    const photos = input.photos;
+    check(storage && photos, "LOAN_STORAGE_UNAVAILABLE", 503);
+    const versions = await Promise.all(photos.map((photo) => storage.verify(photo)));
     return d.bank.store.run(async (t) => {
       await d.bank.authorize(t, a);
-      const appId = digest([a.uid, "LOAN_APP", body.requestId]).slice(0, 32);
-      const path = "loanApplications/" + appId;
       const existing = await t.get(path);
       if (existing) return existing;
+      check((await loanIdentity(t, d, a)).verified, "LOAN_EKYC_REQUIRED", 409);
 
       const checkings = await t.list("accounts", { ownerUid: a.uid, type: "CHECKING" }, { limit: 10 });
       const activeChecking = checkings.find((acc) => acc.status === "ACTIVE");
@@ -258,11 +339,16 @@ export function registerProductsRoutes(route: Route, d: AppDependencies) {
         termMonths: body.termMonths,
         paymentFrequency: body.paymentFrequency,
         purpose: body.purpose,
+        collateral: body.collateral,
+        photoIds: body.photoIds,
         annualRateBasisPoints: policy.annualRateBasisPoints,
         status: "PENDING",
         createdAt: now,
       };
       t.set(path, doc);
+      body.photoIds.forEach((photoId, index) => t.set("loanCollateralUploads/" + photoId, {
+        ...photos[index], ownerUid: a.uid, applicationId: appId, versionId: versions[index],
+      }));
       d.bank.audit(t, a, "LOAN_APPLICATION_SUBMIT", appId, body.requestId);
       return doc;
     });

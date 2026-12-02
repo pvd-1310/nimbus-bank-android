@@ -7,11 +7,16 @@ import { Evidence } from "../src/modules/ekyc/ekyc.service.js";
 import { Payments } from "../src/modules/payments/payment.service.js";
 import { StripeGateway } from "../src/modules/payments/stripe.provider.js";
 import { MemoryStore } from "./support/memory-store.js";
-async function fixture(externalTransfer = false) {
+async function fixture(externalTransfer = false, loanMode?: "FULL_ID" | "DEMO_SELFIE_ONLY") {
   const s = new MemoryStore();
   await s.run(async (t) => {
     t.set("users/alice", { role: "CUSTOMER", active: true });
-    t.set("customers/alice", { uidRef: "alice", fullName: "Alice" });
+    t.set("customers/alice", { uidRef: "alice", fullName: "Alice",
+      ...(loanMode && { kycStatus: "VERIFIED" }) });
+    if (loanMode) {
+      t.set("ekycCustomerHeads/alice", { requestId: "verified" });
+      t.set("ekycRequests/verified", { customerUid: "alice", reviewStatus: "VERIFIED", mode: loanMode });
+    }
     t.set("users/officer", { role: "OFFICER", active: true });
     t.set("officers/officer", { active: true, permissions: ["CUSTOMER_ADMIN", "RATE_UPDATE"] });
     t.set("users/restricted", { role: "OFFICER", active: true });
@@ -50,6 +55,11 @@ async function fixture(externalTransfer = false) {
   return createApp({
     bank: b,
     evidence: new Evidence(b, undefined),
+    s3: loanMode ? {
+      upload: async () => ({ url: "https://example.test/upload", fields: {} }),
+      verify: async () => "verified-photo-version",
+      download: async (photo) => "https://example.test/" + photo.versionId,
+    } : undefined,
     payments: new Payments(b, undefined),
     authenticate: async (token) => {
       if (token === "officer")
@@ -65,6 +75,42 @@ async function fixture(externalTransfer = false) {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+
+it("requires full identity verification before accepting loan collateral", async () => {
+  const app = await fixture(true);
+  await request(app).get("/loans/eligibility").set("Authorization", "Bearer valid")
+    .expect(200).expect(({ body }) => expect(body.verified).toBe(false));
+  await request(app).post("/loans/applications").set("Authorization", "Bearer valid")
+    .send({ amountMinor: 50_000_000, termMonths: 24, paymentFrequency: "MONTHLY",
+      purpose: "Mua nhà", requestId: "loan", collateral: "Nhà ở", photoIds: ["photo"] })
+    .expect(409).expect(({ body }) => expect(body.error).toBe("LOAN_EKYC_REQUIRED"));
+  const selfie = await fixture(true, "DEMO_SELFIE_ONLY");
+  await request(selfie).get("/loans/eligibility").set("Authorization", "Bearer valid")
+    .expect(200).expect(({ body }) => expect(body.verified).toBe(false));
+});
+
+it("binds verified collateral to one loan and restricts photo access to reviewers", async () => {
+  const app = await fixture(true, "FULL_ID");
+  const create = (payload: object) => request(app).post("/loans/applications")
+    .set("Authorization", "Bearer valid").send(payload);
+  const loan = { amountMinor: 50_000_000, termMonths: 24, paymentFrequency: "MONTHLY",
+    purpose: "Mua nhà", requestId: "loan", collateral: "Nhà ở" };
+  await create({ ...loan, photoIds: [] }).expect(400);
+  const ticket = await request(app).post("/loans/collateral/uploads")
+    .set("Authorization", "Bearer valid")
+    .send({ requestId: loan.requestId, mime: "image/jpeg", bytes: 123 }).expect(200);
+  const photoIds = [ticket.body.id];
+  await create({ ...loan, requestId: "another-loan", photoIds }).expect(409);
+  const application = await create({ ...loan, photoIds }).expect(200);
+  expect(application.body).toMatchObject({ status: "PENDING", collateral: "Nhà ở", photoIds });
+  await create({ ...loan, photoIds }).expect(200)
+    .expect(({ body }) => expect(body.id).toBe(application.body.id));
+  const photo = "/officer/loans/" + application.body.id + "/collateral/0";
+  await request(app).get(photo).set("Authorization", "Bearer valid").expect(403);
+  await request(app).get(photo).set("Authorization", "Bearer restricted").expect(403);
+  await request(app).get(photo).set("Authorization", "Bearer officer").expect(200)
+    .expect(({ body }) => expect(body.url).toBe("https://example.test/verified-photo-version"));
 });
 
 it("requires an authenticated owned eKYC draft before forwarding the CCCD image", async () => {

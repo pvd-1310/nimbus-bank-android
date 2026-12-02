@@ -188,8 +188,25 @@ public final class OfficerFeatureFragment extends Fragment {
                                 r.addView(val);
                                 card.addView(r);
                             }
-                            LinearLayout wrapper = new LinearLayout(requireContext());
-                            wrapper.setOrientation(LinearLayout.VERTICAL);
+                            String collateral = item.optString("collateral");
+                            if (!collateral.isEmpty()) {
+                                TextView details = new TextView(requireContext());
+                                details.setText("Tài sản thế chấp\n" + collateral);
+                                details.setTextColor(ContextCompat.getColor(requireContext(), R.color.ink));
+                                card.addView(details);
+                            }
+                            JSONArray photos = item.optJSONArray("photoIds");
+                            if (photos != null) {
+                                for (int index = 0; index < photos.length(); index++) {
+                                    int photoIndex = index;
+                                    com.google.android.material.button.MaterialButton photo =
+                                            new com.google.android.material.button.MaterialButton(requireContext());
+                                    photo.setText("Xem ảnh tài sản " + (index + 1));
+                                    photo.setOnClickListener(view -> showLoanPhoto(api, id, photoIndex));
+                                    card.addView(photo);
+                                }
+                            }
+                            ScrollView wrapper = new ScrollView(requireContext());
                             wrapper.setPadding(dp(16), dp(6), dp(16), 0);
                             wrapper.addView(card);
 
@@ -207,6 +224,39 @@ public final class OfficerFeatureFragment extends Fragment {
                 }
             });
         });
+    }
+
+    private void showLoanPhoto(BackendApiClient api, String loanId, int index) {
+        LinearLayout content = new LinearLayout(requireContext());
+        content.setOrientation(LinearLayout.VERTICAL);
+        TextView loading = new TextView(requireContext());
+        loading.setText("Đang tải ảnh…");
+        content.addView(loading);
+        ImageView preview = new ImageView(requireContext());
+        preview.setAdjustViewBounds(true);
+        preview.setContentDescription("Ảnh tài sản " + (index + 1));
+        content.addView(preview);
+        androidx.appcompat.app.AlertDialog dialog = new com.example.final_term.ui.common.ThemedDialogBuilder(requireContext())
+                .setTitle("Ảnh tài sản " + (index + 1))
+                .setView(content)
+                .setNegativeButton("Đóng", null)
+                .show();
+        api.get("/officer/loans/" + android.net.Uri.encode(loanId) + "/collateral/" + index)
+                .onSuccessTask(result -> {
+                    if (result.statusCode != 200) throw new java.io.IOException("Cannot get photo");
+                    return api.downloadBytes(new JSONObject(result.body).getString("url"));
+                })
+                .addOnCompleteListener(task -> {
+                    if (!isAdded() || !dialog.isShowing()) return;
+                    byte[] bytes = task.isSuccessful() ? task.getResult() : null;
+                    Bitmap bitmap = bytes == null ? null : BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    if (bitmap == null) {
+                        loading.setText("Không tải được ảnh tài sản.");
+                    } else {
+                        loading.setVisibility(View.GONE);
+                        preview.setImageBitmap(bitmap);
+                    }
+                });
     }
 
     private void reviewLoanApplication(BackendApiClient api, String id, String decision) {

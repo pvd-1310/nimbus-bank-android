@@ -127,6 +127,12 @@ public final class AccountListFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         super.onViewCreated(view, state);
         application = (FinalTermApplication) requireActivity().getApplication();
+        getParentFragmentManager().setFragmentResultListener(LoanCollateralDialog.SUBMITTED,
+                getViewLifecycleOwner(), (key, result) -> {
+                    Toast.makeText(requireContext(), "Đã gửi hồ sơ vay. Hồ sơ đang chờ thẩm định.",
+                            Toast.LENGTH_SHORT).show();
+                    loadLoanApplications(true);
+                });
         if (BuildConfig.STRIPE_PUBLISHABLE_KEY.startsWith("pk_test_")) {
             PaymentConfiguration.init(requireContext(), BuildConfig.STRIPE_PUBLISHABLE_KEY);
             stripeSetupSheet = new PaymentSheet.Builder(this::onStripeSetupResult).build(this);
@@ -884,7 +890,7 @@ public final class AccountListFragment extends Fragment {
                     .setTitle("Đăng ký khoản vay")
                     .setView(scroll)
                     .setNegativeButton("Hủy", null)
-                    .setPositiveButton("Gửi hồ sơ vay", (d, w) -> {
+                    .setPositiveButton("Tiếp tục", (d, w) -> {
                         long amount;
                         try {
                             amount = Long.parseLong(String.valueOf(amountInput.getText()).trim().replaceAll("[^0-9]", ""));
@@ -892,8 +898,8 @@ public final class AccountListFragment extends Fragment {
                             Toast.makeText(requireContext(), "Số tiền vay không hợp lệ.", Toast.LENGTH_SHORT).show();
                             return;
                         }
-                        if (amount < 10_000_000L) {
-                            Toast.makeText(requireContext(), "Số tiền vay tối thiểu là 10.000.000 ₫.", Toast.LENGTH_SHORT).show();
+                        if (amount < 10_000_000L || amount > 5_000_000_000L) {
+                            Toast.makeText(requireContext(), "Nhập số tiền vay từ 10 triệu đến 5 tỷ đồng.", Toast.LENGTH_SHORT).show();
                             return;
                         }
                         String purpose = String.valueOf(purposeInput.getText()).trim();
@@ -905,17 +911,8 @@ public final class AccountListFragment extends Fragment {
                                     .put("paymentFrequency", freqValues[selectedFreqIdx[0]])
                                     .put("purpose", purpose)
                                     .put("requestId", UUID.randomUUID().toString());
-                            application.getAppContainer().getBackendApiClient().post("/loans/applications", body.toString())
-                                    .addOnCompleteListener(res -> {
-                                        if (binding == null) return;
-                                        if (res.isSuccessful() && res.getResult() != null
-                                                && res.getResult().statusCode >= 200 && res.getResult().statusCode < 300) {
-                                            Toast.makeText(requireContext(), "Đã gửi hồ sơ vay. Chờ Officer duyệt & giải ngân.", Toast.LENGTH_SHORT).show();
-                                            loadLoanApplications(true);
-                                        } else {
-                                            Toast.makeText(requireContext(), "Không thể gửi hồ sơ vay. Vui lòng thử lại.", Toast.LENGTH_SHORT).show();
-                                        }
-                                    });
+                            LoanCollateralDialog.create(body, String.valueOf(estValue.getText()))
+                                    .show(getParentFragmentManager(), "loan-collateral");
                         } catch (Exception ignored) { }
                     })
                     .show();
